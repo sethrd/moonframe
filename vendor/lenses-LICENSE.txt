@@ -1,0 +1,10 @@
+Lens catalog adapted from the Lensfun database by the Lensfun contributors.
+Source: https://github.com/lensfun/lensfun/tree/master/data/db
+Database license: Creative Commons Attribution-ShareAlike 3.0 Unported
+https://creativecommons.org/licenses/by-sa/3.0/
+Lensfun licensing: https://lensfun.github.io/manual/latest/license.html
+
+Changes: Filtered the Canon, Sigma, Tamron, Tokina, Samyang and Zeiss
+SLR entries to Canon EF and EF-S rectilinear lenses, removed duplicates,
+and extracted model names, focal lengths, mount and wide-open aperture
+at the long end. The derived lens catalog is distributed under CC BY-SA 3.0.

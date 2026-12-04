@@ -1,0 +1,673 @@
+import {
+  DEFAULT_LOCATION, useLocation, MINUTE, LENSES, SHOTS, localParts, formatDate, formatTime, stepDate,
+  wallTimeOptions, skyAt, dayPlan, phaseName, compass, skyLight, viewingStatus, framing, exposure,
+} from './planner.mjs';
+import { forecastUrl, parseForecast, forecastAt } from './weather.mjs';
+import { matchLenses } from './lens-search.mjs';
+
+const $ = id => document.getElementById(id);
+const form = $('planner');
+const dateField = $('shoot-date');
+const timeField = $('shoot-time');
+const shotField = $('shot-type');
+const clearanceField = $('clearance');
+const laterTime = $('later-time');
+const slider = $('time-slider');
+const chart = $('chart');
+const focalLength = $('focal-length');
+const moonCanvas = $('moon-canvas');
+let location = DEFAULT_LOCATION;
+try {
+  const saved = JSON.parse(localStorage.getItem('moonframe-location'));
+  if (saved?.name && saved.zone) {
+    useLocation(saved);
+    location = saved;
+  }
+} catch {
+  // The default remains available if browser storage is unavailable.
+}
+const localNow = localParts(new Date());
+const FORECAST_DAYS = 7;
+
+let activeLens = LENSES[SHOTS.detail.lens];
+let selectedFocalLength = SHOTS.detail.focal;
+let lensSelectedManually = false;
+let planDate = '';
+let plan = null;
+let selectedTime = null;
+let conditions = null;
+let texture = null;
+let plot = null;
+
+dateField.value = localNow.date;
+timeField.value = localNow.time;
+
+const moonImage = new Image();
+moonImage.addEventListener('load', () => {
+  const source = document.createElement('canvas');
+  source.width = source.height = moonCanvas.width;
+  const context = source.getContext('2d');
+  context.drawImage(moonImage, 2, 2, source.width - 4, source.height - 4);
+  texture = context.getImageData(0, 0, source.width, source.height).data;
+  if (conditions) drawMoon(conditions);
+});
+moonImage.src = './moon-texture.webp';
+
+const events = [
+  { key: 'rise', button: $('moonrise'), name: 'moonrise' },
+  { key: 'peak', button: $('moonpeak'), name: 'highest altitude' },
+  { key: 'set', button: $('moonset'), name: 'moonset' },
+];
+for (const event of events) {
+  event.button.addEventListener('click', () => {
+    if (plan?.[event.key]) selectInstant(eventMinute(plan[event.key]));
+  });
+}
+
+function eventMinute(instant) {
+  return new Date(Math.min(plan.end - MINUTE, Math.round(+instant / MINUTE) * MINUTE));
+}
+
+function selectInstant(instant) {
+  const rounded = new Date(Math.floor(+instant / MINUTE) * MINUTE);
+  const parts = localParts(rounded);
+  dateField.value = parts.date;
+  timeField.value = parts.time;
+  laterTime.checked = wallTimeOptions(parts.date, parts.time).findIndex(option => +option === +rounded) > 0;
+  update();
+}
+
+function changeDay(offset) {
+  const date = dateField.value || localParts(new Date()).date;
+  const target = stepDate(date, offset);
+  setDateBounds();
+  if (target < dateField.min || target > dateField.max) return;
+  dateField.value = target;
+  laterTime.checked = false;
+  update();
+}
+
+$('date-prev').addEventListener('click', () => changeDay(-1));
+$('date-next').addEventListener('click', () => changeDay(1));
+$('preset-now').addEventListener('click', () => selectInstant(new Date()));
+for (const button of form.querySelectorAll('[data-time]')) {
+  button.addEventListener('click', () => {
+    timeField.value = button.dataset.time;
+    laterTime.checked = false;
+    update();
+  });
+}
+
+form.addEventListener('submit', event => event.preventDefault());
+form.addEventListener('input', event => {
+  if (event.target === dateField || event.target === timeField) {
+    laterTime.checked = false;
+    update();
+  }
+});
+laterTime.addEventListener('change', update);
+clearanceField.addEventListener('change', update);
+shotField.addEventListener('change', () => {
+  const shot = SHOTS[shotField.value];
+  if (!lensSelectedManually) {
+    activeLens = LENSES[shot.lens];
+    selectedFocalLength = shot.focal;
+  }
+  renderGear();
+});
+for (const radio of document.querySelectorAll('[name="support"]')) {
+  radio.addEventListener('change', renderExposure);
+}
+
+slider.addEventListener('input', () => {
+  if (plan) selectInstant(new Date(plan.start + Number(slider.value) * MINUTE));
+});
+chart.addEventListener('click', event => {
+  if (!plan || !plot) return;
+  const bounds = chart.getBoundingClientRect();
+  const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left - plot.left) / plot.width));
+  const minute = Math.min(Number(slider.max), Math.round(fraction * (plan.end - plan.start) / MINUTE));
+  selectInstant(new Date(plan.start + minute * MINUTE));
+});
+new ResizeObserver(drawChart).observe(chart);
+
+const lensQuery = $('lens-query');
+const lensResults = $('lens-results');
+const lensSearchStatus = $('lens-search-status');
+
+function chooseLens(lens) {
+  activeLens = lens;
+  lensSelectedManually = true;
+  const goal = SHOTS[shotField.value].focal;
+  selectedFocalLength = shotField.value === 'detail' ? lens.max : Math.max(lens.min, Math.min(goal, lens.max));
+  lensQuery.value = '';
+  renderLensMatches();
+  $('manual-lens').open = false;
+  lensSearchStatus.textContent = 'Selected ' + lens.name + '.';
+  lensQuery.focus();
+  renderGear();
+}
+
+function renderLensMatches() {
+  const query = lensQuery.value.trim();
+  const matches = matchLenses(query);
+  lensResults.replaceChildren();
+  lensResults.hidden = matches.length === 0;
+  if (query.length < 2) {
+    lensSearchStatus.textContent = 'Search Canon EF and EF-S lenses by brand, model, or focal length.';
+    return;
+  }
+  lensSearchStatus.textContent = matches.length ?
+    'Choose a matching lens to add it to the comparison.' :
+    'No matches. Try a model name or enter the focal length manually.';
+  for (const lens of matches) {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    const name = document.createElement('span');
+    const mount = document.createElement('small');
+    button.type = 'button';
+    button.className = 'lens-result';
+    name.textContent = lens.name;
+    mount.textContent = lens.mount;
+    button.append(name, mount);
+    button.addEventListener('click', () => chooseLens(lens));
+    item.append(button);
+    lensResults.append(item);
+  }
+}
+
+lensQuery.addEventListener('input', renderLensMatches);
+lensQuery.addEventListener('keydown', event => {
+  const first = lensResults.querySelector('button');
+  if (event.key === 'ArrowDown' && first) {
+    event.preventDefault();
+    first.focus();
+  } else if (event.key === 'Enter' && lensResults.children.length === 1) {
+    event.preventDefault();
+    first.click();
+  } else if (event.key === 'Escape' && lensQuery.value) {
+    event.preventDefault();
+    lensQuery.value = '';
+    renderLensMatches();
+  }
+});
+lensResults.addEventListener('keydown', event => {
+  if (!['ArrowDown', 'ArrowUp', 'Escape'].includes(event.key)) return;
+  event.preventDefault();
+  const item = event.target.closest('li');
+  if (event.key === 'Escape') {
+    lensQuery.focus();
+    return;
+  }
+  const target = event.key === 'ArrowDown' ? item.nextElementSibling : item.previousElementSibling;
+  if (target) target.querySelector('button').focus();
+  else if (event.key === 'ArrowUp') lensQuery.focus();
+});
+
+const customMin = $('lens-min');
+const customMax = $('lens-max');
+customMax.addEventListener('input', () => customMax.setCustomValidity(''));
+customMin.addEventListener('input', () => customMax.setCustomValidity(''));
+$('manual-lens-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const min = customMin.valueAsNumber;
+  const max = customMax.value ? customMax.valueAsNumber : min;
+  if (max < min) {
+    customMax.setCustomValidity('Enter a zoom end equal to or greater than the starting focal length.');
+    customMax.reportValidity();
+    return;
+  }
+  chooseLens({ name: (min === max ? String(min) : min + '–' + max) + 'mm', min, max });
+});
+
+focalLength.addEventListener('input', () => {
+  selectedFocalLength = Number(focalLength.value);
+  renderGear();
+});
+
+function fillRange(input) {
+  const span = Number(input.max) - Number(input.min);
+  const fraction = span ? (Number(input.value) - Number(input.min)) / span : 0;
+  input.style.setProperty('--fill', `${100 * fraction}%`);
+}
+
+function setDateBounds() {
+  const today = localParts(new Date()).date;
+  const changed = dateField.min !== today;
+  dateField.min = today;
+  dateField.max = stepDate(today, FORECAST_DAYS - 1);
+  return changed;
+}
+
+function update() {
+  setDateBounds();
+  const date = dateField.value;
+  const time = timeField.value;
+  const validDate = date && date >= dateField.min && date <= dateField.max;
+  if (date !== planDate || (!validDate && plan)) {
+    planDate = date;
+    plan = validDate ? dayPlan(date) : null;
+  }
+  const options = validDate && plan && time ? wallTimeOptions(date, time) : [];
+  const note = $('time-note');
+  $('dst-choice').hidden = options.length !== 2;
+  if (options.length !== 2) laterTime.checked = false;
+  selectedTime = options[laterTime.checked ? 1 : 0] ?? null;
+  conditions = selectedTime ? skyAt(selectedTime) : null;
+  note.hidden = !!selectedTime;
+  timeField.setAttribute('aria-invalid', String(!selectedTime && !!time && validDate));
+  if (!selectedTime) {
+    note.textContent = !validDate ? 'Choose today or one of the next six days at this location.' : !time ?
+      'Enter a local time.' : !plan ? 'This date was skipped in the selected time zone.' : 'The clocks skip this time in the selected zone. Choose another time.';
+  }
+
+  $('zone-label').textContent = selectedTime ? localParts(selectedTime).zone : location.zone;
+  $('chart-date').textContent = plan ? formatDate(new Date(plan.start)) : 'Choose a date';
+  $('date-prev').disabled = date <= dateField.min && !!date;
+  $('date-next').disabled = date >= dateField.max && !!date;
+  slider.disabled = !plan;
+  slider.max = plan ? (plan.end - plan.start) / MINUTE - 1 : 1439;
+  slider.value = selectedTime && plan ? (+selectedTime - plan.start) / MINUTE : 0;
+  const sliderLabel = selectedTime ? `${formatTime(selectedTime)} ${localParts(selectedTime).zone}` : '—';
+  $('slider-time').textContent = sliderLabel;
+  slider.setAttribute('aria-valuetext', selectedTime ? sliderLabel : 'Time unavailable');
+  fillRange(slider);
+
+  for (const event of events) {
+    const instant = plan?.[event.key];
+    const eventTime = instant ? formatTime(eventMinute(instant)) : 'None today';
+    event.button.querySelector('strong').textContent = plan ? eventTime : '—';
+    event.button.disabled = !instant;
+    event.button.setAttribute('aria-label', instant ? `Jump to ${event.name}, ${eventTime}` : `No ${event.name} on the selected date`);
+    event.button.title = event.key === 'peak' ? 'Peak altitude on the selected date' : 'Calculated for an open horizon';
+  }
+  renderConditions();
+  drawChart();
+  renderGear();
+  renderWeather();
+}
+
+function renderConditions() {
+  const visibility = $('visibility');
+  const status = conditions ? viewingStatus(conditions, Number(clearanceField.value)) : {
+    label: 'Choose a time', tone: 'neutral', note: 'Set a valid local date and time to check Moon visibility.',
+  };
+  visibility.textContent = status.label;
+  visibility.className = `visibility ${status.tone}`;
+  $('visibility-note').textContent = status.note;
+  const displayAzimuth = conditions && Math.round(conditions.azimuth) % 360;
+  $('phase-name').textContent = conditions ? phaseName(conditions.phaseAngle) : '—';
+  $('illumination').textContent = conditions ? `${(100 * conditions.fraction).toFixed(conditions.fraction < .1 ? 1 : 0)}% illuminated` : '—';
+  $('altitude').textContent = conditions ? `${conditions.altitude.toFixed(1)}°` : '—';
+  $('direction').textContent = conditions ? `${displayAzimuth}° ${compass(conditions.azimuth)}` : '—';
+  $('sky-light').textContent = conditions ? skyLight(conditions.sunAltitude) : '—';
+  moonCanvas.setAttribute('aria-label', conditions ? `Illustration of the ${phaseName(conditions.phaseAngle)}` : 'Moon phase unavailable');
+  drawMoon(conditions);
+}
+
+function drawMoon(sky) {
+  const size = moonCanvas.width;
+  const context = moonCanvas.getContext('2d');
+  context.clearRect(0, 0, size, size);
+  if (!sky) return;
+  const disk = context.createImageData(size, size);
+  const half = size / 2;
+  const radius = half - 2;
+  const phaseZ = 2 * sky.fraction - 1;
+  const tangent = Math.sqrt(1 - phaseZ ** 2);
+  const length = Math.hypot(sky.brightRight, sky.brightUp) || 1;
+  const lightX = tangent * sky.brightRight / length;
+  const lightY = tangent * sky.brightUp / length;
+  for (let y = 0; y < size; y++) {
+    const vertical = (half - y - .5) / radius;
+    for (let x = 0; x < size; x++) {
+      const horizontal = (x + .5 - half) / radius;
+      const distanceSquared = horizontal ** 2 + vertical ** 2;
+      if (distanceSquared > 1) continue;
+      const outward = Math.sqrt(1 - distanceSquared);
+      const cosine = lightX * horizontal + lightY * vertical + phaseZ * outward;
+      const index = (y * size + x) * 4;
+      const luminance = texture ? texture[index] : 170;
+      const light = cosine > 0 ? .23 + .86 * cosine ** .32 : .13;
+      disk.data[index] = luminance * light;
+      disk.data[index + 1] = luminance * light * 1.01;
+      disk.data[index + 2] = luminance * light * .94;
+      disk.data[index + 3] = Math.min(255, (1 - distanceSquared) * radius * 130);
+    }
+  }
+  context.putImageData(disk, 0, 0);
+}
+
+function lightBands(samples, threshold) {
+  const bands = [];
+  let start = samples[0].sun >= threshold ? samples[0].time : null;
+  for (let index = 1; index < samples.length; index++) {
+    const before = samples[index - 1];
+    const after = samples[index];
+    if ((before.sun >= threshold) === (after.sun >= threshold)) continue;
+    const crossing = before.time + (after.time - before.time) * (threshold - before.sun) / (after.sun - before.sun);
+    if (after.sun >= threshold) start = crossing;
+    else {
+      bands.push([start, crossing]);
+      start = null;
+    }
+  }
+  if (start !== null) bands.push([start, samples.at(-1).time]);
+  return bands;
+}
+
+function drawChart() {
+  const width = chart.clientWidth;
+  const height = chart.clientHeight;
+  if (!width || !height) return;
+  if (!plan) {
+    chart.replaceChildren();
+    plot = null;
+    return;
+  }
+  const left = 36;
+  const right = width - 14;
+  const top = 13;
+  const bottom = height - 23;
+  const innerWidth = right - left;
+  const innerHeight = bottom - top;
+  const x = instant => left + innerWidth * (instant - plan.start) / (plan.end - plan.start);
+  const y = altitude => top + innerHeight * (90 - altitude) / 180;
+  const clearance = Number(clearanceField.value);
+  const clearanceY = y(clearance);
+  const path = plan.samples.map((sample, index) => `${index === 0 ? 'M' : 'L'}${x(sample.time).toFixed(1)},${y(sample.moon).toFixed(1)}`).join(' ');
+  const area = `${path} L${right},${bottom} L${left},${bottom} Z`;
+  const daylight = lightBands(plan.samples, -.833);
+  const twilight = lightBands(plan.samples, -18);
+  const band = (ranges, fill) => ranges.map(([start, end]) =>
+    `<rect x="${x(start)}" y="${top}" width="${x(end) - x(start)}" height="${innerHeight}" fill="${fill}"/>`).join('');
+  const grid = [90, 45, 0, -45, -90].map(value =>
+    `<line class="chart-grid" x1="${left}" x2="${right}" y1="${y(value)}" y2="${y(value)}"/><text x="${left - 5}" y="${y(value) + 3}" text-anchor="end">${value}°</text>`).join('');
+  const hours = width < 370 ? [0, 6, 12, 18, 24] : [0, 4, 8, 12, 16, 20, 24];
+  const ticks = hours.map(hour => {
+    const at = hour === 24 ? plan.end : +wallTimeOptions(planDate, `${String(hour).padStart(2, '0')}:00`)[0];
+    if (!Number.isFinite(at)) return "";
+    const label = `${hour % 12 || 12}${hour >= 12 && hour < 24 ? 'p' : 'a'}`;
+    return `<line class="chart-grid" x1="${x(at)}" x2="${x(at)}" y1="${top}" y2="${bottom}"/><text x="${x(at)}" y="${bottom + 16}" text-anchor="middle">${label}</text>`;
+  }).join('');
+  const labels = daylight.filter(([start, end]) => x(end) - x(start) >= 59).map(([start, end]) =>
+    `<text class="chart-day-text" x="${(x(start) + x(end)) / 2}" y="${top + 13}" text-anchor="middle">DAYLIGHT</text>`).join('');
+  const point = conditions && selectedTime ?
+    `<line class="chart-crosshair" x1="${x(+selectedTime)}" x2="${x(+selectedTime)}" y1="${top}" y2="${bottom}"/>
+     <circle cx="${x(+selectedTime)}" cy="${y(conditions.altitude)}" r="5.1" fill="#e3f1ab" stroke="#22281b" stroke-width="2"/>` : '';
+  chart.innerHTML = `
+    <svg viewBox="0 0 ${width} ${height}" focusable="false">
+      <defs>
+        <clipPath id="sky-clip"><rect x="${left}" y="${top}" width="${innerWidth}" height="${clearanceY - top}"/></clipPath>
+        <linearGradient id="moon-fill" x1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#b1c678" stop-opacity=".27"/><stop offset="1" stop-color="#a3ba67" stop-opacity=".055"/>
+        </linearGradient>
+      </defs>
+      ${band(twilight, '#292a1d')}${band(daylight, '#343020')}
+      ${grid}${ticks}${labels}
+      <path d="${area}" fill="url(#moon-fill)" clip-path="url(#sky-clip)"/>
+      <line class="chart-horizon" x1="${left}" x2="${right}" y1="${clearanceY}" y2="${clearanceY}"/>
+      <path d="${path}" fill="none" stroke="#717b5b" stroke-width="1.5"/>
+      <path d="${path}" fill="none" stroke="#dcec9b" stroke-width="2.1" clip-path="url(#sky-clip)"/>
+      ${point}
+    </svg>`;
+  plot = { left, width: innerWidth };
+}
+
+function renderGear() {
+  const lens = activeLens;
+  const focal = selectedFocalLength;
+  focalLength.min = lens.min;
+  focalLength.max = lens.max;
+  focalLength.step = Number.isInteger(lens.min) && Number.isInteger(lens.max) ? 1 : .1;
+  focalLength.disabled = lens.min === lens.max;
+  focalLength.value = focal;
+  $('active-lens').textContent = lens.name;
+  focalLength.setAttribute('aria-valuetext', `${focal} millimeters`);
+  fillRange(focalLength);
+  $('focal-output').textContent = `${focal} mm`;
+  const frame = conditions && framing(focal, conditions.angularDiameter);
+  $('moon-pixels').textContent = frame ? `~${frame.pixels} px` : '—';
+  $('lens-fov').textContent = frame ? `${frame.fov.toFixed(1)}°` : '—';
+  $('selected-frame-moon').setAttribute('r', frame ? frame.percent * .9 : 0);
+  $('selected-frame-caption').textContent = frame ?
+    frame.percent.toFixed(1) + '% of frame width at ' + focal + ' mm' : 'Choose a valid shoot date and time';
+  renderExposure();
+}
+
+function renderExposure() {
+  const shot = shotField.value;
+  const handheld = document.querySelector('[name="support"]:checked').value === 'handheld';
+  const focal = selectedFocalLength;
+  const visibleSurface = conditions && conditions.altitude >= 0 && conditions.elongation >= 11;
+  const settings = visibleSurface ? exposure(conditions, focal, handheld, activeLens.widestAperture ?? 0) : null;
+  $('exposure-subtitle').textContent = conditions && !visibleSurface ?
+    'Choose a time with the Moon above the horizon and away from the Sun.' : 'For the sunlit lunar surface at your selected focal length.';
+  $('shutter').textContent = settings ? `1/${settings.shutter} s` : '—';
+  $('aperture').textContent = settings ? `f/${settings.aperture}` : '—';
+  $('iso').textContent = settings ? settings.iso : '—';
+  $('exposure-tip').textContent = handheld ?
+    'Brace the camera and take a short burst. Check the histogram and use a faster shutter if lunar highlights clip.' :
+    'Use Live View at 10× to focus on the lunar edge, then use the 2-second timer. Use a faster shutter if lunar highlights clip.';
+  $('foreground-tip').textContent = shot === 'detail' ?
+    'Capture full-resolution RAW to leave room for cropping.' :
+    'Meter the foreground separately. At dusk, bracket for the landscape if a single frame loses lunar highlights or foreground detail.';
+}
+
+
+const dialog = $('location-dialog');
+const query = $('city-query');
+const results = $('city-results');
+const cityStatus = $('city-status');
+let cityData;
+const normalize = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const cityName = ([city, region, country]) => [...new Set([city, region, country].filter(Boolean))].join(', ');
+
+function showLocation() {
+  $('location-name').textContent = location.name;
+  $('location-button').setAttribute('aria-label', `Change location, currently ${location.name}`);
+  const coordinate = (value, positive, negative) => `${Math.abs(value).toFixed(2)}° ${value < 0 ? negative : positive}`;
+  $('location-coordinates').textContent = `${coordinate(location.lat, 'N', 'S')}  ${coordinate(location.lon, 'E', 'W')}`;
+  $('location-zone').textContent = location.zone;
+}
+
+function applyLocation(next) {
+  useLocation(next);
+  location = next;
+  try {
+    localStorage.setItem('moonframe-location', JSON.stringify(next));
+  } catch {
+    // Location selection also works without persistent storage.
+  }
+  showLocation();
+  setDateBounds();
+  if (!dateField.value || dateField.value < dateField.min || dateField.value > dateField.max) dateField.value = dateField.min;
+  planDate = '';
+  laterTime.checked = false;
+  refreshWeather();
+  update();
+  dialog.close();
+}
+
+function findCities() {
+  results.replaceChildren();
+  const search = normalize(query.value);
+  if (search.length < 2 || !cityData) {
+    cityStatus.textContent = cityData ? 'Enter at least two characters.' : 'Loading city list…';
+    return;
+  }
+  const terms = search.split(' ');
+  const matches = cityData.filter(record => terms.every(term => record.needle.includes(term)));
+  const ordered = [...matches.filter(record => record.city === search),
+    ...matches.filter(record => record.city !== search && record.city.startsWith(search)),
+    ...matches.filter(record => !record.city.startsWith(search))];
+  cityStatus.textContent = ordered.length ? 'Choose a result to set your location.' : 'No cities found. Try another name or enter coordinates.';
+  for (const { row } of ordered.slice(0, 7)) {
+    const button = document.createElement('button');
+    button.className = 'city-result';
+    button.type = 'button';
+    button.textContent = cityName(row);
+    button.addEventListener('click', () => {
+      const [, , , lat, lon, zone] = row;
+      try {
+        applyLocation({ name: cityName(row), lat, lon, zone });
+      } catch {
+        cityStatus.textContent = 'This time zone is unavailable in your browser. Enter coordinates and a supported time zone.';
+      }
+    });
+    results.append(button);
+  }
+}
+
+$('location-button').addEventListener('click', async () => {
+  $('custom-name').value = location.name;
+  $('custom-lat').value = location.lat;
+  $('custom-lon').value = location.lon;
+  $('custom-zone').value = location.zone;
+  $('location-error').textContent = '';
+  dialog.showModal();
+  findCities();
+  if (cityData) return;
+  try {
+    const response = await fetch('./vendor/cities.json');
+    if (!response.ok) throw Error('City list unavailable');
+    const rows = await response.json();
+    cityData = rows.map(row => ({ row, city: normalize(row[0]), needle: normalize(cityName(row)) }));
+    findCities();
+  } catch {
+    cityStatus.textContent = 'City search is unavailable. You can enter coordinates below.';
+  }
+});
+query.addEventListener('input', findCities);
+query.addEventListener('keydown', event => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    if (results.children.length === 1) results.firstElementChild.click();
+  }
+});
+$('location-close').addEventListener('click', () => dialog.close());
+$('location-reset').addEventListener('click', () => applyLocation(DEFAULT_LOCATION));
+$('location-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const name = $('custom-name').value.trim() || 'Custom location';
+  const lat = $('custom-lat').valueAsNumber;
+  const lon = $('custom-lon').valueAsNumber;
+  const zone = $('custom-zone').value.trim();
+  try {
+    if (!zone) throw new RangeError('Time zone required.');
+    applyLocation({ name, lat, lon, zone });
+  } catch {
+    $('location-error').textContent = 'Enter valid coordinates and a time zone such as America/Chicago or Europe/London.';
+  }
+});
+for (const zone of Intl.supportedValuesOf?.('timeZone') ?? []) {
+  const option = document.createElement('option');
+  option.value = zone;
+  $('zones').append(option);
+}
+
+
+const weatherRetry = $('weather-retry');
+const dateLabel = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric',
+});
+const dayButtons = Array.from({ length: FORECAST_DAYS }, () => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'forecast-day';
+  const day = document.createElement('strong');
+  const weather = document.createElement('small');
+  button.append(day, weather);
+  button.addEventListener('click', () => {
+    dateField.value = button.dataset.date;
+    laterTime.checked = false;
+    update();
+  });
+  $('forecast-days').append(button);
+  return { button, day, weather };
+});
+let forecastState = { url: '', status: 'loading', series: null };
+
+async function refreshWeather(force = false) {
+  const url = forecastUrl(location).href;
+  if (!force && forecastState.url === url &&
+      (forecastState.status !== 'ready' || Date.now() - forecastState.loadedAt < 20 * 60_000)) return;
+
+  forecastState.controller?.abort();
+  const controller = new AbortController();
+  const request = { url, controller, status: 'loading', series: null };
+  forecastState = request;
+  renderWeather();
+  const timeout = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const response = await fetch(url, { signal: controller.signal, credentials: 'omit' });
+    if (!response.ok) throw new Error('Weather forecast unavailable');
+    request.series = parseForecast(await response.json());
+    request.loadedAt = Date.now();
+    request.status = 'ready';
+  } catch {
+    request.status = 'error';
+  } finally {
+    clearTimeout(timeout);
+    if (request === forecastState) renderWeather();
+  }
+}
+
+function reportWeather(instant) {
+  if (!instant) return { label: 'Choose a valid local time', short: 'Choose a time', advice: '' };
+  if (+instant < Math.floor(Date.now() / MINUTE) * MINUTE) {
+    return { label: 'This time has passed', short: 'Passed', advice: 'Choose a later time to see the forecast.' };
+  }
+  if (forecastState.status === 'loading') {
+    return { label: 'Loading forecast…', short: 'Loading…', advice: '' };
+  }
+  const forecast = forecastState.series && forecastAt(forecastState.series, instant);
+  return forecast ?? {
+    label: 'Forecast unavailable', short: 'Unavailable',
+    advice: forecastState.status === 'error' ?
+      'Retry the forecast. Moon positions and camera settings are still available.' :
+      'There is no hourly forecast for this time.',
+  };
+}
+
+function renderWeather() {
+  const status = reportWeather(selectedTime);
+  const headline = $('weather-status');
+  if (headline.textContent !== status.label) headline.textContent = status.label;
+  headline.dataset.tone = status.tone ?? '';
+  $('weather-hour').textContent = status.start !== undefined ?
+    formatTime(new Date(status.start)) + '–' + formatTime(new Date(status.end)) + ' local' : '';
+  $('weather-advice').textContent = status.advice;
+  $('cloud-cover').textContent = Number.isFinite(status.clouds) ? status.clouds + '%' : '—';
+  $('precip-chance').textContent = Number.isFinite(status.chance) ? status.chance + '%' : '—';
+  weatherRetry.hidden = forecastState.status !== 'error';
+
+  const time = timeField.value;
+  dayButtons.forEach(({ button, day, weather }, index) => {
+    const date = stepDate(dateField.min || localParts(new Date()).date, index);
+    const active = date === dateField.value;
+    const instant = active ? selectedTime : time && wallTimeOptions(date, time)[0];
+    const report = active ? status : reportWeather(instant);
+    button.dataset.date = date;
+    button.dataset.tone = report.tone ?? '';
+    button.setAttribute('aria-pressed', String(active));
+    day.textContent = dateLabel.format(new Date(date + 'T12:00:00Z'));
+    weather.textContent = report.short;
+  });
+}
+
+weatherRetry.addEventListener('click', () => refreshWeather(true));
+function refreshIfVisible() {
+  if (document.hidden) return;
+  if (setDateBounds()) {
+    if (dateField.value < dateField.min) selectInstant(new Date());
+    else update();
+  } else renderWeather();
+  refreshWeather();
+}
+document.addEventListener('visibilitychange', refreshIfVisible);
+setInterval(refreshIfVisible, 60_000);
+
+showLocation();
+update();
+refreshWeather();

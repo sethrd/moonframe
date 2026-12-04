@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Plan a Moon photography shoot worldwide with your Canon EOS Rebel T7.">
+  <title>Moonframe — Moon Photography Planner</title>
+  <link rel="icon" href="./moon-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell bar-content">
+      <a class="brand" href="./" aria-label="Moonframe home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M19.3 6.7a9.8 9.8 0 1 0 6 14.5A9.8 9.8 0 0 1 19.3 6.7Z" fill="currentColor"/></svg>
+        <span>moonframe<span class="brand-period">.</span></span>
+      </a>
+      <div class="header-meta">
+        <button type="button" class="location" id="location-button" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.3 8.2c0 4-5.3 7.9-5.3 7.9S4.7 12.2 4.7 8.2a5.3 5.3 0 1 1 10.6 0Z"/><circle cx="10" cy="8.1" r="1.7"/></svg> <span id="location-name">Sugar Land, TX</span><span aria-hidden="true">⌄</span></button>
+        <span class="privacy"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="8.3" width="10" height="8.3" rx="1.5"/><path d="M7.4 8.3V6a2.6 2.6 0 1 1 5.2 0v2.3"/></svg> Private</span>
+      </div>
+    </div>
+  </header>
+
+  <dialog id="location-dialog" class="panel" aria-labelledby="location-title">
+    <form id="location-form">
+      <header class="panel-title section-header"><h2 id="location-title">Shoot location</h2><button type="button" id="location-close" class="dialog-button">Close</button></header>
+      <div class="field">
+        <label for="city-query">Find a city</label>
+        <input id="city-query" type="search" placeholder="Search city, region, or country" autocomplete="off" autofocus>
+        <span id="city-status" class="field-note" role="status"></span>
+        <div id="city-results"></div>
+      </div>
+      <details id="manual-location">
+        <summary>Enter exact coordinates</summary>
+        <div class="field"><label for="custom-name">Location name</label><input id="custom-name" type="text" maxlength="60" placeholder="Custom location"></div>
+        <div class="coordinate-fields">
+          <div class="field"><label for="custom-lat">Latitude</label><input id="custom-lat" type="number" min="-90" max="90" step="any"></div>
+          <div class="field"><label for="custom-lon">Longitude</label><input id="custom-lon" type="number" min="-180" max="180" step="any"></div>
+        </div>
+        <div class="field"><label for="custom-zone">Time zone</label><input id="custom-zone" list="zones" placeholder="America/Chicago" autocomplete="off"><datalist id="zones"></datalist></div>
+        <button class="dialog-button" type="submit">Use coordinates</button>
+        <p id="location-error" class="field-note" role="alert"></p>
+      </details>
+      <button type="button" class="dialog-button" id="location-reset">Use Sugar Land, TX</button>
+      <p class="field-note">City searches and saved locations stay in this browser. Forecasts use rounded coordinates.</p>
+    </form>
+  </dialog>
+  <main class="shell">
+    <section class="intro" aria-labelledby="page-title">
+      <div>
+        <h1 id="page-title">Moon photography<br class="mobile-break"> planner</h1>
+        <p>Find the Moon, frame your shot, and set up your Canon EOS Rebel T7.</p>
+      </div>
+      <div class="coordinates"><span id="location-coordinates"></span><span id="location-zone"></span></div>
+    </section>
+
+    <div class="planning-grid">
+      <section class="panel controls-panel" aria-labelledby="controls-title">
+        <header class="panel-title">
+          <svg class="section-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7.5 3.5v4m9-4v4m-13 3h17m-12.8 4h3.7m2 0h3.7"/></svg>
+          <h2 id="controls-title">Plan your shoot</h2>
+        </header>
+        <form id="planner" autocomplete="off">
+          <div class="field">
+            <label for="shoot-date">Date</label>
+            <div class="date-control">
+              <button type="button" class="icon-button" id="date-prev" aria-label="Previous day"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="m11.5 4.5-4.5 4.5 4.5 4.5"/></svg></button>
+              <input id="shoot-date" name="date" type="date" required>
+              <button type="button" class="icon-button" id="date-next" aria-label="Next day"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="m6.5 4.5 4.5 4.5-4.5 4.5"/></svg></button>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-heading"><label for="shoot-time">Time</label><span id="zone-label" class="mono secondary">Central time</span></div>
+            <input id="shoot-time" name="time" type="time" required aria-describedby="time-note">
+            <div class="time-actions">
+              <button type="button" id="preset-now">Now</button>
+              <button type="button" id="preset-dawn" data-time="05:00">5:00 AM</button>
+              <button type="button" id="preset-dusk" data-time="20:00">8:00 PM</button>
+            </div>
+            <label id="dst-choice" class="dst-choice" hidden><input type="checkbox" id="later-time"> Use second occurrence</label>
+            <p id="time-note" class="field-note" role="status" hidden></p>
+          </div>
+          <div class="control-divider"></div>
+          <div class="field">
+            <label for="shot-type">Shot type</label>
+            <select id="shot-type" name="shot">
+              <option value="detail">Lunar detail</option>
+              <option value="skyline">Moon + skyline</option>
+              <option value="wide">Wide landscape</option>
+            </select>
+          </div>
+          <div class="field field-last">
+            <label for="clearance">Horizon clearance</label>
+            <select id="clearance" name="clearance" aria-describedby="clearance-note">
+              <option value="0">0° · Open horizon</option>
+              <option value="5" selected>5° · Low obstacles</option>
+              <option value="10">10° · Trees or rooftops</option>
+              <option value="15">15° · Taller obstacles</option>
+              <option value="20">20° · Obstructed view</option>
+            </select>
+            <p id="clearance-note" class="field-note">Set the angle the Moon needs to clear at your spot.</p>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel sky-panel" aria-labelledby="sky-title">
+        <header class="panel-title sky-heading">
+          <div class="panel-title"><svg class="section-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 19.5h17m-15-3.5c3-6 6.8-10 12.8-11.5m-8 0v4.7m-2.4-2.4h4.8"/><circle cx="16.8" cy="10.4" r="2.5"/></svg><h2 id="sky-title">Moon visibility</h2></div>
+          <span id="visibility" class="visibility" aria-live="polite">Calculating</span>
+        </header>
+        <div class="sky-layout">
+          <div class="chart-wrap">
+            <div class="chart-heading">
+              <div><h3>Moon altitude</h3><span id="chart-date" class="secondary"></span></div>
+              <div class="chart-key" aria-label="Chart legend"><span><i class="key-line"></i>Moon</span><span><i class="key-dash"></i>Clearance</span></div>
+            </div>
+            <div id="chart" class="chart" aria-hidden="true"></div>
+            <label class="time-slider-label" for="time-slider"><span>Scrub through the day</span><output for="time-slider" id="slider-time" class="mono"></output></label>
+            <input id="time-slider" type="range" min="0" max="1439" value="300" step="1" aria-describedby="chart-date">
+          </div>
+          <aside class="moon-card" aria-label="Moon conditions at the selected time">
+            <div class="moon-stage">
+              <canvas id="moon-canvas" width="256" height="256" role="img" aria-label="Illustration of the Moon phase"></canvas>
+            </div>
+            <div class="phase"><strong id="phase-name">—</strong><span id="illumination" class="mono">—</span></div>
+            <dl class="moon-facts">
+              <div><dt>Altitude</dt><dd id="altitude">—</dd></div>
+              <div><dt>Direction</dt><dd id="direction">—</dd></div>
+              <div><dt>Sky light</dt><dd id="sky-light">—</dd></div>
+            </dl>
+          </aside>
+        </div>
+        <div class="events" aria-label="Jump to a Moon event">
+          <button class="event" id="moonrise" type="button"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M3 16.5h16m-7.9-2.7V5.3m-3.7 3.6 3.7-3.7 3.7 3.7"/></svg><span><span class="event-name">Moonrise</span><strong>—</strong></span></button>
+          <button class="event" id="moonpeak" type="button"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M3 16.5h16M5.5 13 11 6l5.5 7"/></svg><span><span class="event-name">Highest point</span><strong>—</strong></span></button>
+          <button class="event" id="moonset" type="button"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M3 16.5h16m-7.9-11.2v8.5m-3.7-3.6 3.7 3.7 3.7-3.7"/></svg><span><span class="event-name">Moonset</span><strong>—</strong></span></button>
+        </div>
+        <p id="visibility-note" class="sky-note"></p>
+      </section>
+    </div>
+
+    <section class="panel weather-panel" aria-labelledby="weather-title">
+      <header class="panel-title section-header">
+        <div class="panel-title"><svg class="section-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16a3.5 3.5 0 1 1 .7-6.9 5.7 5.7 0 0 1 10.9 1.2 2.9 2.9 0 1 1 .4 5.7ZM9 19l-1 2m5-2-1 2m5-2-1 2"/></svg><h2 id="weather-title">7-day shoot forecast</h2></div>
+        <button id="weather-retry" type="button" class="dialog-button" hidden>Retry forecast</button>
+      </header>
+      <div class="weather-summary">
+        <div>
+          <div id="weather-hour" class="weather-hour mono"></div>
+          <p id="weather-status" class="weather-status" role="status">Loading forecast…</p>
+          <p id="weather-advice" class="field-note"></p>
+        </div>
+        <dl class="weather-metrics">
+          <div><dt>Cloud cover</dt><dd id="cloud-cover">—</dd></div>
+          <div><dt>Precip. chance</dt><dd id="precip-chance">—</dd></div>
+        </dl>
+      </div>
+      <p class="field-note">Compare days at the selected local time. Select a day to check the Moon and weather together.</p>
+      <div id="forecast-days" class="forecast-days" role="group" aria-label="Choose a forecast day"></div>
+      <p class="field-note weather-credit">Forecast by <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>. The forecast request uses rounded coordinates for your selected location.</p>
+    </section>
+
+    <div class="gear-grid">
+      <section class="panel lenses-panel" aria-labelledby="lens-title">
+        <header class="panel-title section-header">
+          <div class="panel-title"><svg class="section-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6.5" width="17" height="12" rx="2"/><circle cx="12" cy="12.5" r="3.25"/><path d="m8.5 6.5 1.4-2h4.2l1.4 2m-10 3h1.5"/></svg><h2 id="lens-title">Lens comparison</h2></div>
+          <span class="tag mono">REBEL T7 · APS-C</span>
+        </header>
+        <p class="section-subtitle">Compare how large the Moon appears in the Rebel T7 frame.</p>
+        <div class="field lens-search">
+          <label for="lens-query">Find your lens</label>
+          <input id="lens-query" type="search" placeholder="Try 70–200mm or Sigma 150–600mm" autocomplete="off" aria-describedby="lens-search-status">
+          <p id="lens-search-status" class="field-note" role="status">Search Canon EF and EF-S lenses by brand, model, or focal length.</p>
+          <ul id="lens-results" class="lens-results" aria-label="Matching lenses" hidden></ul>
+          <details id="manual-lens">
+            <summary>Enter focal length manually</summary>
+            <form id="manual-lens-form">
+              <div class="coordinate-fields">
+                <div class="field"><label for="lens-min">Focal length (mm)</label><input id="lens-min" type="number" min="1" max="2000" step=".1" required></div>
+                <div class="field"><label for="lens-max">Zoom end (mm, optional)</label><input id="lens-max" type="number" min="1" max="2000" step=".1"></div>
+              </div>
+              <button class="dialog-button" type="submit">Use this lens</button>
+            </form>
+          </details>
+        </div>
+        <div class="focal-tools">
+          <div>
+            <h3 id="active-lens">75–300mm</h3>
+            <div class="field-heading"><label for="focal-length">Focal length</label><output id="focal-output" for="focal-length" class="mono">300 mm</output></div>
+            <input id="focal-length" type="range" min="75" max="300" step="1" value="300">
+            <dl class="frame-stats"><div><dt>Moon diameter</dt><dd id="moon-pixels">—</dd></div><div><dt>Horizontal field of view</dt><dd id="lens-fov">—</dd></div></dl>
+          </div>
+          <figure class="selected-frame">
+            <svg viewBox="0 0 180 120" role="img" aria-labelledby="selected-frame-title">
+              <title id="selected-frame-title">Moon framing preview</title>
+              <path d="M8 24V8h16m132 0h16v16M8 96v16h16m132 0h16V96" class="reticle"/>
+              <circle id="selected-frame-moon" cx="90" cy="60" r="0"/>
+            </svg>
+            <figcaption id="selected-frame-caption" class="field-note">—</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="panel exposure-panel" aria-labelledby="exposure-title">
+        <header class="panel-title section-header">
+          <div class="panel-title"><svg class="section-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m11.8 3.7 4.8 8.4m2.6-4.7-4.8 8.4m5.4 0h-9.6m1.9 4.5-4.8-8.4m-2.5 4.7 4.8-8.4m-5.4 0h9.6"/></svg><h2 id="exposure-title">Starting exposure</h2></div>
+          <span class="tag mono">MANUAL · RAW</span>
+        </header>
+        <p id="exposure-subtitle" class="section-subtitle">For the sunlit lunar surface.</p>
+        <fieldset class="support"><legend>Camera support</legend><div class="segmented">
+          <label><input type="radio" name="support" value="tripod" checked><span>Tripod</span></label>
+          <label><input type="radio" name="support" value="handheld"><span>Handheld</span></label>
+        </div></fieldset>
+        <dl class="exposure-values">
+          <div><dt>Shutter</dt><dd id="shutter">—</dd></div>
+          <div><dt>Aperture</dt><dd id="aperture">—</dd></div>
+          <div><dt>ISO</dt><dd id="iso">—</dd></div>
+        </dl>
+        <p id="exposure-tip" class="exposure-tip"></p>
+        <p id="foreground-tip" class="field-note"></p>
+      </section>
+    </div>
+
+    <footer class="footer">
+      <span>Moon visibility describes horizon clearance under clear skies. Weather and local obstructions can change what you see.</span>
+      <nav aria-label="Calculation and photography sources"><a href="https://github.com/cosinekitty/astronomy" target="_blank" rel="noopener noreferrer">Ephemeris</a><a href="https://science.nasa.gov/moon/photography-guide/" target="_blank" rel="noopener noreferrer">NASA photo guide</a><a href="https://www.usa.canon.com/support/p/eos-rebel-t7" target="_blank" rel="noopener noreferrer">T7 specs</a><a href="https://lensfun.github.io/" target="_blank" rel="noopener noreferrer">Lens catalog</a><a id="image-credit" href="https://svs.gsfc.nasa.gov/5048/" target="_blank" rel="noopener noreferrer">Moon image</a></nav>
+    </footer>
+    <noscript><p>This planner needs JavaScript to calculate Moon positions and camera settings.</p></noscript>
+  </main>
+</body>
+</html>
