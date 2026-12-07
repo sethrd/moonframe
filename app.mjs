@@ -394,21 +394,21 @@ function drawChart() {
     `<text class="chart-day-text" x="${(x(start) + x(end)) / 2}" y="${top + 13}" text-anchor="middle">DAYLIGHT</text>`).join('');
   const point = conditions && selectedTime ?
     `<line class="chart-crosshair" x1="${x(+selectedTime)}" x2="${x(+selectedTime)}" y1="${top}" y2="${bottom}"/>
-     <circle cx="${x(+selectedTime)}" cy="${y(conditions.altitude)}" r="5.1" fill="#e3f1ab" stroke="#22281b" stroke-width="2"/>` : '';
+     <circle cx="${x(+selectedTime)}" cy="${y(conditions.altitude)}" r="5.1" fill="#d3e8ff" stroke="#23354a" stroke-width="2"/>` : '';
   chart.innerHTML = `
     <svg viewBox="0 0 ${width} ${height}" focusable="false">
       <defs>
         <clipPath id="sky-clip"><rect x="${left}" y="${top}" width="${innerWidth}" height="${clearanceY - top}"/></clipPath>
         <linearGradient id="moon-fill" x1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#b1c678" stop-opacity=".27"/><stop offset="1" stop-color="#a3ba67" stop-opacity=".055"/>
+          <stop offset="0" stop-color="var(--accent)" stop-opacity=".27"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".055"/>
         </linearGradient>
       </defs>
-      ${band(twilight, '#292a1d')}${band(daylight, '#343020')}
+      ${band(twilight, '#1e3044')}${band(daylight, '#263950')}
       ${grid}${ticks}${labels}
       <path d="${area}" fill="url(#moon-fill)" clip-path="url(#sky-clip)"/>
       <line class="chart-horizon" x1="${left}" x2="${right}" y1="${clearanceY}" y2="${clearanceY}"/>
-      <path d="${path}" fill="none" stroke="#717b5b" stroke-width="1.5"/>
-      <path d="${path}" fill="none" stroke="#dcec9b" stroke-width="2.1" clip-path="url(#sky-clip)"/>
+      <path d="${path}" fill="none" stroke="#92a9c5" stroke-width="1.5"/>
+      <path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2.1" clip-path="url(#sky-clip)"/>
       ${point}
     </svg>`;
   plot = { left, width: innerWidth };
