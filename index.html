@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="Plan a Moon photography shoot worldwide with your Canon EOS Rebel T7.">
+  <meta name="description" content="Plan a Moon photography shoot worldwide with your camera.">
   <title>Moonframe — Moon Photography Planner</title>
   <link rel="icon" href="./moon-icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
@@ -53,7 +53,7 @@
     <section class="intro" aria-labelledby="page-title">
       <div>
         <h1 id="page-title">Moon photography<br class="mobile-break"> planner</h1>
-        <p>Find the Moon, frame your shot, and set up your Canon EOS Rebel T7.</p>
+        <p>Find the Moon, frame your shot, and set up your camera.</p>
       </div>
       <div class="coordinates"><span id="location-coordinates"></span><span id="location-zone"></span></div>
     </section>
@@ -196,20 +196,45 @@
     <div class="gear-grid">
       <section class="panel lenses-panel" aria-labelledby="lens-title">
         <header class="panel-title section-header">
-          <div class="panel-title"><svg class="section-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6.5" width="17" height="12" rx="2"/><circle cx="12" cy="12.5" r="3.25"/><path d="m8.5 6.5 1.4-2h4.2l1.4 2m-10 3h1.5"/></svg><h2 id="lens-title">Lens comparison</h2></div>
-          <span class="tag mono">REBEL T7 · APS-C</span>
+          <div class="panel-title"><svg class="section-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6.5" width="17" height="12" rx="2"/><circle cx="12" cy="12.5" r="3.25"/><path d="m8.5 6.5 1.4-2h4.2l1.4 2m-10 3h1.5"/></svg><h2 id="lens-title">Camera &amp; lens framing</h2></div>
+          <span id="camera-format" class="tag mono">APS-C</span>
         </header>
-        <p class="section-subtitle">Compare how large the Moon appears in the Rebel T7 frame.</p>
+        <p class="section-subtitle">See the Moon at its actual scale within your camera’s native still-photo frame.</p>
+        <div class="field lens-search camera-search">
+          <label for="camera-query">Find your camera</label>
+          <input id="camera-query" type="search" placeholder="Try Sony A7 IV, Nikon Z8, Canon R7…" autocomplete="off" aria-describedby="camera-search-status">
+          <p id="camera-search-status" class="field-note" role="status">Search by camera brand or model.</p>
+          <ul id="camera-results" class="lens-results" aria-label="Matching cameras" hidden></ul>
+          <details id="manual-camera">
+            <summary>Enter camera sensor manually</summary>
+            <form id="manual-camera-form">
+              <div class="field"><label for="camera-name">Camera name</label><input id="camera-name" maxlength="80" placeholder="Custom camera" required></div>
+              <div class="coordinate-fields">
+                <div class="field"><label for="sensor-width">Sensor width (mm)</label><input id="sensor-width" type="number" min="0.1" max="200" step="any" required></div>
+                <div class="field"><label for="sensor-height">Sensor height (mm)</label><input id="sensor-height" type="number" min="0.1" max="200" step="any" required></div>
+              </div>
+              <div class="coordinate-fields">
+                <div class="field"><label for="sensor-px-width">Image width (px, optional)</label><input id="sensor-px-width" type="number" min="1" max="100000" step="1"></div>
+                <div class="field"><label for="sensor-px-height">Image height (px, optional)</label><input id="sensor-px-height" type="number" min="1" max="100000" step="1"></div>
+              </div>
+              <p class="field-note">Use the active imaging area and corresponding native photo resolution. Resolution is optional; enter both pixel dimensions or neither.</p>
+              <button class="dialog-button" type="submit">Use this camera</button>
+            </form>
+          </details>
+          <div class="camera-active"><div><strong id="active-camera">Canon EOS Rebel T7</strong><p id="camera-sensor" class="field-note"></p></div><a id="camera-specs" target="_blank" rel="noopener noreferrer" class="field-note">Specs</a></div>
+          <div class="field camera-orientation"><label for="frame-orientation">Frame orientation</label><select id="frame-orientation"><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></div>
+        </div>
         <div class="field lens-search">
           <label for="lens-query">Find your lens</label>
           <input id="lens-query" type="search" placeholder="Try 70–200mm or Sigma 150–600mm" autocomplete="off" aria-describedby="lens-search-status">
-          <p id="lens-search-status" class="field-note" role="status">Search Canon EF and EF-S lenses by brand, model, or focal length.</p>
+          <p id="lens-search-status" class="field-note" role="status">Search lenses by brand, model, or focal length. Use actual mm, not 35mm-equivalent mm.</p>
           <ul id="lens-results" class="lens-results" aria-label="Matching lenses" hidden></ul>
+          <p class="field-note">Lens mount compatibility and automatic crop modes are not checked. Enter the actual focal length, including any teleconverter.</p>
           <details id="manual-lens">
             <summary>Enter focal length manually</summary>
             <form id="manual-lens-form">
               <div class="coordinate-fields">
-                <div class="field"><label for="lens-min">Focal length (mm)</label><input id="lens-min" type="number" min="1" max="2000" step=".1" required></div>
+                <div class="field"><label for="lens-min">Actual focal length (mm)</label><input id="lens-min" type="number" min="1" max="2000" step=".1" required></div>
                 <div class="field"><label for="lens-max">Zoom end (mm, optional)</label><input id="lens-max" type="number" min="1" max="2000" step=".1"></div>
               </div>
               <button class="dialog-button" type="submit">Use this lens</button>
@@ -221,15 +246,16 @@
             <h3 id="active-lens">75–300mm</h3>
             <div class="field-heading"><label for="focal-length">Focal length</label><output id="focal-output" for="focal-length" class="mono">300 mm</output></div>
             <input id="focal-length" type="range" min="75" max="300" step="1" value="300">
-            <dl class="frame-stats"><div><dt>Moon diameter</dt><dd id="moon-pixels">—</dd></div><div><dt>Horizontal field of view</dt><dd id="lens-fov">—</dd></div></dl>
+            <dl class="frame-stats"><div><dt>Moon diameter</dt><dd id="moon-pixels">—</dd></div><div><dt>Horizontal field of view</dt><dd id="lens-fov">—</dd></div><div><dt>Vertical field of view</dt><dd id="lens-vfov">—</dd></div></dl>
           </div>
           <figure class="selected-frame">
-            <svg viewBox="0 0 180 120" role="img" aria-labelledby="selected-frame-title">
+            <svg id="camera-frame" viewBox="0 0 180 120" role="img" aria-labelledby="selected-frame-title" overflow="hidden">
               <title id="selected-frame-title">Moon framing preview</title>
-              <path d="M8 24V8h16m132 0h16v16M8 96v16h16m132 0h16V96" class="reticle"/>
-              <circle id="selected-frame-moon" cx="90" cy="60" r="0"/>
+              <image id="selected-frame-moon" x="90" y="60" width="0" height="0" preserveAspectRatio="none"/>
+              <path id="frame-reticle" class="reticle"/>
             </svg>
             <figcaption id="selected-frame-caption" class="field-note">—</figcaption>
+            <p class="field-note frame-disclaimer">Centered Moon, uncropped still-photo frame. Simulated appearance; not a live view.</p>
           </figure>
         </div>
       </section>
@@ -256,7 +282,7 @@
 
     <footer class="footer">
       <span>Moon visibility describes horizon clearance under clear skies. Weather and local obstructions can change what you see.</span>
-      <nav aria-label="Calculation and photography sources"><a href="https://github.com/cosinekitty/astronomy" target="_blank" rel="noopener noreferrer">Ephemeris</a><a href="https://science.nasa.gov/moon/photography-guide/" target="_blank" rel="noopener noreferrer">NASA photo guide</a><a href="https://www.usa.canon.com/support/p/eos-rebel-t7" target="_blank" rel="noopener noreferrer">T7 specs</a><a href="https://lensfun.github.io/" target="_blank" rel="noopener noreferrer">Lens catalog</a><a id="image-credit" href="https://svs.gsfc.nasa.gov/5048/" target="_blank" rel="noopener noreferrer">Moon image</a></nav>
+      <nav aria-label="Calculation and photography sources"><a href="https://github.com/cosinekitty/astronomy" target="_blank" rel="noopener noreferrer">Ephemeris</a><a href="https://science.nasa.gov/moon/photography-guide/" target="_blank" rel="noopener noreferrer">NASA photo guide</a><a href="https://lensfun.github.io/" target="_blank" rel="noopener noreferrer">Lens catalog</a><a id="image-credit" href="https://svs.gsfc.nasa.gov/5048/" target="_blank" rel="noopener noreferrer">Moon image</a></nav>
     </footer>
     <noscript><p>This planner needs JavaScript to calculate Moon positions and camera settings.</p></noscript>
   </main>

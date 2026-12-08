@@ -8,8 +8,7 @@ const DAY = 1_440 * MINUTE;
 const TO_RAD = Math.PI / 180;
 const MOON_RADIUS_KM = 1737.4;
 const AU_KM = 149_597_870.7;
-const SENSOR_WIDTH = 22.3;
-const SENSOR_PIXELS = 6000;
+import { DEFAULT_CAMERA } from './cameras.mjs';
 let observer, stampFormatter, clockFormatter, dateFormatter;
 
 export function useLocation({ lat, lon, zone }) {
@@ -249,20 +248,24 @@ export const SHOTS = {
   wide: { lens: 'ultra', focal: 16 },
 };
 
-export function framing(focal, diameter) {
-  const sensorSize = 2 * focal * Math.tan(diameter / 2);
-  const share = sensorSize / SENSOR_WIDTH;
-  return { pixels: Math.round(share * SENSOR_PIXELS), percent: share * 100, fov: 2 * Math.atan(SENSOR_WIDTH / (2 * focal)) / TO_RAD };
+export function framing(focal, diameter, sensor = DEFAULT_CAMERA) {
+  const disk = 2 * focal * Math.tan(diameter / 2);
+  const shareX = disk / sensor.width, shareY = disk / sensor.height;
+  return { pixels: sensor.pixelsX ? Math.round(shareX * sensor.pixelsX) : null,
+    percent: shareX * 100, percentHeight: shareY * 100,
+    fov: 2 * Math.atan(sensor.width / (2 * focal)) / TO_RAD,
+    verticalFov: 2 * Math.atan(sensor.height / (2 * focal)) / TO_RAD,
+    cropped: shareX > 1 || shareY > 1 };
 }
 
-export function exposure(sky, focal, handheld, widestAperture = 0) {
+export function exposure(sky, focal, handheld, widestAperture = 0, crop = 1.6) {
   const lit = Math.max(.025, sky.fraction);
   const lowAltitude = sky.altitude >= 0 && sky.altitude < 15 ? (15 - sky.altitude) / 15 : 0;
   // Near-full baseline f/8, ISO 100, 1/200 s. Increase exposure modestly for dim, thick air.
   const target = 200 * Math.pow(lit, .85) / Math.pow(2, lowAltitude * .8);
   const shutterSteps = [15, 20, 25, 30, 40, 50, 60, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000];
-  const fastestNeeded = handheld ? Math.max(125, focal * 1.6) : focal >= 75 ? 125 : 60;
-  const minimum = shutterSteps.find(step => step >= fastestNeeded);
+  const fastestNeeded = handheld ? Math.max(125, focal * crop) : focal >= 75 ? 125 : 60;
+  const minimum = shutterSteps.find(step => step >= fastestNeeded) ?? shutterSteps.at(-1);
   const isoOptions = [100, 200, 400, 800, 1600, 3200, 6400];
   const aperture = Math.max(widestAperture, handheld && target < minimum / 2 ? 5.6 : 8);
   const at100 = target * (8 / aperture) ** 2;

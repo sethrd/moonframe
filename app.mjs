@@ -6,6 +6,7 @@ import {
 import { forecastUrl, parseForecast, forecastAt } from './weather.mjs';
 import { findWindows } from './shooting.mjs';
 import { matchLenses } from './lens-search.mjs';
+import { CAMERAS, DEFAULT_CAMERA, matchCameras, validCamera, orientedSensor, cropFactor } from './cameras.mjs';
 
 const $ = id => document.getElementById(id);
 const form = $('planner');
@@ -31,6 +32,17 @@ try {
 const localNow = localParts(new Date());
 const FORECAST_DAYS = 7;
 
+let activeCamera = DEFAULT_CAMERA;
+let frameOrientation = 'landscape';
+try {
+  const saved = JSON.parse(localStorage.getItem('moonframe-camera'));
+  if (saved?.camera) {
+    const known = CAMERAS.find(c => c.name === saved.camera.name);
+    if (known) activeCamera = known;
+    else if (validCamera(saved.camera)) activeCamera = {...saved.camera, format:'Custom', source:null};
+  }
+  if (saved?.orientation === 'portrait') frameOrientation = 'portrait';
+} catch {}
 let activeLens = LENSES[SHOTS.detail.lens];
 let selectedFocalLength = SHOTS.detail.focal;
 let lensSelectedManually = false;
@@ -51,7 +63,7 @@ moonImage.addEventListener('load', () => {
   const context = source.getContext('2d');
   context.drawImage(moonImage, 2, 2, source.width - 4, source.height - 4);
   texture = context.getImageData(0, 0, source.width, source.height).data;
-  if (conditions) drawMoon(conditions);
+  if (conditions) { drawMoon(conditions); renderGear(); }
 });
 moonImage.src = './moon-texture.webp';
 
@@ -251,6 +263,40 @@ chart.addEventListener('click', event => {
 });
 new ResizeObserver(drawChart).observe(chart);
 
+const cameraQuery = $('camera-query'), cameraResults = $('camera-results'), cameraStatus = $('camera-search-status');
+const orientationField = $('frame-orientation');
+orientationField.value = frameOrientation;
+function saveCamera(){try{localStorage.setItem('moonframe-camera', JSON.stringify({camera:activeCamera,orientation:frameOrientation}));}catch{}}
+function chooseCamera(camera) {
+  activeCamera = camera;
+  cameraQuery.value = '';
+  renderCameraMatches();
+  $('manual-camera').open = false;
+  cameraStatus.textContent = 'Selected ' + camera.name + '.';
+  saveCamera(); renderGear(); cameraQuery.focus();
+}
+function renderCameraMatches(){
+  const query=cameraQuery.value.trim(), matches=matchCameras(query);
+  cameraResults.replaceChildren(); cameraResults.hidden=matches.length===0;
+  cameraStatus.textContent=query.length<2?'Search by camera brand or model.':matches.length?'Choose your camera.':'No match. Enter your camera sensor manually.';
+  for(const camera of matches){
+    const item=document.createElement('li'), b=document.createElement('button'), name=document.createElement('span'), format=document.createElement('small');
+    b.type='button'; b.className='lens-result'; name.textContent=camera.name; format.textContent=camera.format; b.append(name,format);
+    b.addEventListener('click',()=>chooseCamera(camera));item.append(b);cameraResults.append(item);
+  }
+}
+cameraQuery.addEventListener('input',renderCameraMatches);
+cameraQuery.addEventListener('keydown',e=>{const first=cameraResults.querySelector('button');if(first&&(e.key==='ArrowDown'||(e.key==='Enter'&&cameraResults.children.length===1))){e.preventDefault();if(e.key==='Enter')first.click();else first.focus();}else if(e.key==='Escape'){cameraQuery.value='';renderCameraMatches();}});
+cameraResults.addEventListener('keydown',e=>{if(!['ArrowDown','ArrowUp','Escape'].includes(e.key))return;e.preventDefault();const item=e.target.closest('li');const target=e.key==='ArrowDown'?item?.nextElementSibling:item?.previousElementSibling;if(e.key==='Escape'||(!target&&e.key==='ArrowUp'))cameraQuery.focus();else target?.querySelector('button')?.focus();});
+for(const id of ['sensor-px-width','sensor-px-height']) $(id).addEventListener('input',()=>$('sensor-px-height').setCustomValidity(''));
+$('manual-camera-form').addEventListener('submit',e=>{
+ e.preventDefault(); const pxX=$('sensor-px-width'), pxY=$('sensor-px-height');
+ if(Boolean(pxX.value)!==Boolean(pxY.value)){pxY.setCustomValidity('Enter both pixel dimensions or leave both blank.');pxY.reportValidity();return;}
+ const camera={name:$('camera-name').value.trim(),format:'Custom',width:$('sensor-width').valueAsNumber,height:$('sensor-height').valueAsNumber,pixelsX:pxX.value?pxX.valueAsNumber:null,pixelsY:pxY.value?pxY.valueAsNumber:null};
+ if(!validCamera(camera))return; chooseCamera(camera);
+});
+orientationField.addEventListener('change',()=>{frameOrientation=orientationField.value;saveCamera();renderGear();});
+
 const lensQuery = $('lens-query');
 const lensResults = $('lens-results');
 const lensSearchStatus = $('lens-search-status');
@@ -274,7 +320,7 @@ function renderLensMatches() {
   lensResults.replaceChildren();
   lensResults.hidden = matches.length === 0;
   if (query.length < 2) {
-    lensSearchStatus.textContent = 'Search Canon EF and EF-S lenses by brand, model, or focal length.';
+    lensSearchStatus.textContent = 'Search lenses by brand, model, or focal length. Use actual mm, not 35mm-equivalent mm.';
     return;
   }
   lensSearchStatus.textContent = matches.length ?
@@ -575,12 +621,28 @@ function renderGear() {
   focalLength.setAttribute('aria-valuetext', `${focal} millimeters`);
   fillRange(focalLength);
   $('focal-output').textContent = `${focal} mm`;
-  const frame = conditions && framing(focal, conditions.angularDiameter);
-  $('moon-pixels').textContent = frame ? `~${frame.pixels} px` : '—';
+  const sensor = orientedSensor(activeCamera, frameOrientation === 'portrait');
+  $('active-camera').textContent = activeCamera.name;
+  $('camera-format').textContent = activeCamera.format;
+  $('camera-sensor').textContent = `${activeCamera.width} × ${activeCamera.height} mm · ${activeCamera.pixelsX ? `${activeCamera.pixelsX} × ${activeCamera.pixelsY} px · ` : ''}${cropFactor(activeCamera).toFixed(2)}× crop`;
+  const specs=$('camera-specs'); specs.hidden=!activeCamera.source;
+  if(activeCamera.source) specs.href=activeCamera.source; else specs.removeAttribute('href');
+  const frame = conditions && framing(focal, conditions.angularDiameter, sensor);
+  $('moon-pixels').textContent = frame?.pixels != null ? `~${frame.pixels} px` : '—';
   $('lens-fov').textContent = frame ? `${frame.fov.toFixed(1)}°` : '—';
-  $('selected-frame-moon').setAttribute('r', frame ? frame.percent * .9 : 0);
-  $('selected-frame-caption').textContent = frame ?
-    frame.percent.toFixed(1) + '% of frame width at ' + focal + ' mm' : 'Choose a valid shoot date and time';
+  $('lens-vfov').textContent = frame ? `${frame.verticalFov.toFixed(1)}°` : '—';
+  // Use the native pixel aspect ratio when known; physical dimensions are rounded.
+  const ratio = sensor.pixelsX ? sensor.pixelsX/sensor.pixelsY : sensor.width/sensor.height;
+  const w = ratio >= 1 ? 180 : 180*ratio, h = ratio >= 1 ? 180/ratio : 180;
+  const svg=$('camera-frame'); svg.setAttribute('viewBox',`0 0 ${w} ${h}`); svg.style.aspectRatio=`${w} / ${h}`;
+  const inset=Math.min(w,h)*.055, arm=Math.min(w,h)*.1;
+  $('frame-reticle').setAttribute('d',`M${inset} ${inset+arm}V${inset}h${arm} M${w-inset-arm} ${inset}h${arm}v${arm} M${inset} ${h-inset-arm}v${arm}h${arm} M${w-inset-arm} ${h-inset}h${arm}v-${arm}`);
+  const moon=$('selected-frame-moon'), margin=moonCanvas.width/(moonCanvas.width-4);
+  const dw=frame ? w*frame.percent/100*margin : 0, dh=frame ? h*frame.percentHeight/100*margin : 0;
+  moon.setAttribute('x',(w-dw)/2); moon.setAttribute('y',(h-dh)/2); moon.setAttribute('width',dw); moon.setAttribute('height',dh);
+  if(frame) moon.setAttribute('href',moonCanvas.toDataURL()); else moon.removeAttribute('href');
+  $('selected-frame-caption').textContent = frame ? `${frame.percent.toFixed(1)}% of width · ${frame.percentHeight.toFixed(1)}% of height${frame.cropped?' · Moon clipped':''}` : 'Choose a valid shoot date and time';
+  $('selected-frame-title').textContent = `${activeCamera.name}, ${frameOrientation}, ${focal} mm${frame ? `: Moon covers ${frame.percent.toFixed(1)} percent of width` : ''}`;
   renderExposure();
 }
 
@@ -589,7 +651,7 @@ function renderExposure() {
   const handheld = document.querySelector('[name="support"]:checked').value === 'handheld';
   const focal = selectedFocalLength;
   const visibleSurface = conditions && conditions.altitude >= 0 && conditions.elongation >= 11;
-  const settings = visibleSurface ? exposure(conditions, focal, handheld, activeLens.widestAperture ?? 0) : null;
+  const settings = visibleSurface ? exposure(conditions, focal, handheld, activeLens.widestAperture ?? 0, cropFactor(activeCamera)) : null;
   $('exposure-subtitle').textContent = conditions && !visibleSurface ?
     'Choose a time with the Moon above the horizon and away from the Sun.' : 'For the sunlit lunar surface at your selected focal length.';
   $('shutter').textContent = settings ? `1/${settings.shutter} s` : '—';
@@ -597,7 +659,7 @@ function renderExposure() {
   $('iso').textContent = settings ? settings.iso : '—';
   $('exposure-tip').textContent = handheld ?
     'Brace the camera and take a short burst. Check the histogram and use a faster shutter if lunar highlights clip.' :
-    'Use Live View at 10× to focus on the lunar edge, then use the 2-second timer. Use a faster shutter if lunar highlights clip.';
+    'Use magnified live view or focus assist to focus on the lunar edge, then use a short self-timer. Use a faster shutter if lunar highlights clip.';
   $('foreground-tip').textContent = shot === 'detail' ?
     'Capture full-resolution RAW to leave room for cropping.' :
     'Meter the foreground separately. At dusk, bracket for the landscape if a single frame loses lunar highlights or foreground detail.';
