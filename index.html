@@ -118,7 +118,10 @@
               <div><h3>Moon altitude</h3><span id="chart-date" class="secondary"></span></div>
               <div class="chart-key" aria-label="Chart legend"><span><i class="key-line"></i>Moon</span><span><i class="key-dash"></i>Clearance</span></div>
             </div>
+            <div class="overlay-controls"><label><input type="checkbox" id="twilight-toggle" checked> Twilight overlay</label><span id="window-chart-label" class="window-chart-label" hidden></span></div>
             <div id="chart" class="chart" aria-hidden="true"></div>
+            <div id="twilight-legend" class="twilight-legend" aria-label="Sky lighting legend"><span><i style="--swatch:#715e43"></i>Daylight</span><span><i style="--swatch:#41698c"></i>Civil</span><span><i style="--swatch:#35496e"></i>Nautical</span><span><i style="--swatch:#353a5e"></i>Astronomical</span><span><i style="--swatch:#121e2d"></i>Night</span><span><i style="--swatch:#bc8d45"></i>Golden hour</span><span><i style="--swatch:#6ba6e6"></i>Blue hour</span><span><i class="window-swatch"></i>Selected window</span></div>
+            <div id="solar-events" class="solar-events" aria-live="polite"></div>
             <label class="time-slider-label" for="time-slider"><span>Scrub through the day</span><output for="time-slider" id="slider-time" class="mono"></output></label>
             <input id="time-slider" type="range" min="0" max="1439" value="300" step="1" aria-describedby="chart-date">
           </div>
@@ -149,6 +152,13 @@
         <p id="visibility-note" class="sky-note"></p>
       </section>
     </div>
+
+    <section class="panel windows-panel" aria-labelledby="windows-title">
+      <header class="panel-title section-header"><div class="panel-title"><svg class="section-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="2"/></svg><h2 id="windows-title">Best shooting windows</h2></div><span id="windows-range" class="tag mono"></span></header>
+      <p id="windows-note" class="section-subtitle" role="status">Calculating opportunities…</p>
+      <div id="windows-list" class="windows-list"></div>
+      <details class="score-details"><summary>How recommendations are scored</summary><p>Heuristic scores out of 100 combine altitude, sky light, phase and your horizon clearance. Lunar detail favors higher altitude and darkness; skyline and landscape favor lower altitude and twilight. Cloud cover and precipitation reduce weather-aware scores; thunderstorms are excluded. Astronomy-only scores omit weather and are ranked separately. Scores are not probabilities or guarantees. Local terrain and atmospheric seeing are not modeled.</p></details>
+    </section>
 
     <details class="panel lunar-calendar" id="lunar-calendar">
       <summary class="calendar-summary"><span class="panel-title"><svg class="section-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7.5 3.5v4m9-4v4m-13 3h17m-11 5h2m4 0h2"/></svg><span class="calendar-title">Lunar calendar</span></span><span class="calendar-summary-hint">Browse moon phases by month</span></summary>

@@ -4,6 +4,7 @@ import {
   LUNAR_PHASES, nextLunarPhase, lunarCalendarDay,
 } from './planner.mjs';
 import { forecastUrl, parseForecast, forecastAt } from './weather.mjs';
+import { findWindows } from './shooting.mjs';
 import { matchLenses } from './lens-search.mjs';
 
 const $ = id => document.getElementById(id);
@@ -232,6 +233,7 @@ shotField.addEventListener('change', () => {
     selectedFocalLength = shot.focal;
   }
   renderGear();
+  renderWindows();
 });
 for (const radio of document.querySelectorAll('[name="support"]')) {
   radio.addEventListener('change', renderExposure);
@@ -483,6 +485,8 @@ function drawChart() {
   if (!width || !height) return;
   if (!plan) {
     chart.replaceChildren();
+    $('solar-events').textContent='';
+    $('window-chart-label').hidden=true;
     plot = null;
     return;
   }
@@ -500,6 +504,8 @@ function drawChart() {
   const area = `${path} L${right},${bottom} L${left},${bottom} Z`;
   const daylight = lightBands(plan.samples, -.833);
   const twilight = lightBands(plan.samples, -18);
+  const nautical = lightBands(plan.samples, -12);
+  const civil = lightBands(plan.samples, -6);
   const band = (ranges, fill) => ranges.map(([start, end]) =>
     `<rect x="${x(start)}" y="${top}" width="${x(end) - x(start)}" height="${innerHeight}" fill="${fill}"/>`).join('');
   const grid = [90, 45, 0, -45, -90].map(value =>
@@ -516,6 +522,27 @@ function drawChart() {
   const point = conditions && selectedTime ?
     `<line class="chart-crosshair" x1="${x(+selectedTime)}" x2="${x(+selectedTime)}" y1="${top}" y2="${bottom}"/>
      <circle cx="${x(+selectedTime)}" cy="${y(conditions.altitude)}" r="5.1" fill="#d3e8ff" stroke="#23354a" stroke-width="2"/>` : '';
+  const showTwilight = $('twilight-toggle').checked;
+  $('twilight-legend').hidden = !showTwilight;
+  const solar = [];
+  for (const [start,end] of daylight) {
+    if(start > plan.start) solar.push({time:start,name:'Sunrise'});
+    if(end < plan.end) solar.push({time:end,name:'Sunset'});
+  }
+  $('solar-events').hidden = !showTwilight;
+  $('solar-events').textContent = solar.length ? solar.map(e=>`${e.name} ${formatTime(new Date(e.time))}`).join('  ·  ') : daylight.length ? 'Sun above horizon all day' : 'No sunrise or sunset on this date';
+  const solarLines = solar.map(e=>`<line x1="${x(e.time)}" x2="${x(e.time)}" y1="${top}" y2="${bottom}" stroke="#e0b97c" stroke-dasharray="2 4" opacity=".8"/>`).join('');
+  const ribbon=(low,high,color)=>{
+    const boundaries=[plan.start,plan.end,...lightBands(plan.samples,low).flat(),...lightBands(plan.samples,high).flat()].sort((a,b)=>a-b);
+    const lowRanges=lightBands(plan.samples,low), highRanges=lightBands(plan.samples,high);
+    return boundaries.slice(1).map((end,i)=>{const start=boundaries[i],mid=(start+end)/2;
+      return end>start&&lowRanges.some(([a,b])=>mid>=a&&mid<b)&&!highRanges.some(([a,b])=>mid>=a&&mid<b)?`<rect x="${x(start)}" y="${top}" width="${x(end)-x(start)}" height="4" fill="${color}"/>`:'';
+    }).join('');
+  };
+  const active=activeWindow && activeWindow.date===planDate ? activeWindow : null;
+  $('window-chart-label').hidden=!active;
+  $('window-chart-label').textContent=active?'Selected shooting window':'';
+  const highlight=active ? `<rect data-window-highlight="true" x="${x(active.start)}" y="${top}" width="${x(active.end)-x(active.start)}" height="${innerHeight}" fill="#6db9a3" fill-opacity=".19" stroke="#8ed4be" stroke-width="1.5" stroke-dasharray="4 2"/>` : '';
   chart.innerHTML = `
     <svg viewBox="0 0 ${width} ${height}" focusable="false">
       <defs>
@@ -524,8 +551,9 @@ function drawChart() {
           <stop offset="0" stop-color="var(--accent)" stop-opacity=".27"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".055"/>
         </linearGradient>
       </defs>
-      ${band(twilight, '#1e3044')}${band(daylight, '#263950')}
-      ${grid}${ticks}${labels}
+      ${showTwilight ? band(twilight, '#353a5e')+band(nautical, '#35496e')+band(civil, '#41698c')+band(daylight, '#715e43') : band(twilight, '#1e3044')+band(daylight, '#263950')}
+      ${grid}${ticks}${showTwilight ? solarLines+labels+ribbon(-4,6,'#bc8d45')+ribbon(-6,-4,'#6ba6e6') : labels}
+      ${highlight}
       <path d="${area}" fill="url(#moon-fill)" clip-path="url(#sky-clip)"/>
       <line class="chart-horizon" x1="${left}" x2="${right}" y1="${clearanceY}" y2="${clearanceY}"/>
       <path d="${path}" fill="none" stroke="#92a9c5" stroke-width="1.5"/>
@@ -604,6 +632,9 @@ function applyLocation(next) {
   setDateBounds();
   if (!dateField.value || dateField.value < dateField.min) dateField.value = dateField.min;
   planDate = '';
+  windowCache = null;
+  activeWindow = null;
+  windowAnchor = null;
   calendarCache = null;
   calendarSelection = '';
   lastPhaseJump = null;
@@ -784,7 +815,47 @@ function renderWeather() {
     day.textContent = dateLabel.format(new Date(date + 'T12:00:00Z'));
     weather.textContent = report.short;
   });
+  renderWindows();
 }
+
+// The recommendation horizon starts at the selected date. Clicking a result keeps its list stable.
+let windowAnchor = null, activeWindow = null, windowCache = null;
+let windowRows = [], windowContext = '', windowKeepAnchor = false, lastWindowDate = null;
+$('twilight-toggle').addEventListener('change', drawChart);
+function renderWindows(){
+  const date=dateField.value, today=localParts(new Date()).date;
+  if(!date || date<today || !plan){ $('windows-list').replaceChildren(); $('windows-note').textContent='Choose a valid date to find shooting windows.'; activeWindow=null; windowCache=null; drawChart(); return; }
+  if(!windowAnchor || windowAnchor<today || (date!==lastWindowDate&&!windowKeepAnchor)){ windowAnchor=date; activeWindow=null; }
+  lastWindowDate=date;
+  const context=JSON.stringify([windowAnchor,location.lat,location.lon,location.zone,shotField.value,clearanceField.value]);
+  if(context!==windowContext){activeWindow=null;windowContext=context;}
+  const key=JSON.stringify([context,forecastState.status,forecastState.loadedAt,Math.floor(Date.now()/(15*MINUTE))]);
+  const list=$('windows-list');
+  if(key!==windowCache){
+    const rows=findWindows({startDate:windowAnchor,now:new Date(),shot:shotField.value,clearance:Number(clearanceField.value),weatherAt:reportWeather,getDay:d=>d===planDate?plan:dayPlan(d)});
+    const weather=rows.filter(x=>x.hasWeather).slice(0,3), astro=rows.filter(x=>!x.hasWeather).slice(0,weather.length?2:3);
+    windowRows=[...weather,...astro];
+    if(activeWindow){activeWindow=windowRows.find(x=>x.start===activeWindow.start&&x.end===activeWindow.end)??null;}
+    const last=stepDate(windowAnchor,6);
+    $('windows-range').textContent=`${dateLabel.format(new Date(windowAnchor+'T12:00Z'))} – ${dateLabel.format(new Date(last+'T12:00Z'))}`;
+    $('windows-note').textContent=rows.length?'Select a window to jump to its best sampled time and highlight it on the altitude chart.': 'No suitable windows found over these seven days. Try another date, shot type or horizon clearance.';
+    list.replaceChildren();
+    for(const [label,group] of [['Weather-aware',weather],['Astronomy only · weather not included',astro]]){
+      if(!group.length)continue;
+      const heading=document.createElement('h3');heading.className='window-group';heading.textContent=label;list.append(heading);
+      group.forEach((w,i)=>{
+        const b=document.createElement('button');b.type='button';b.className='window-row';b.dataset.start=String(w.start);b.setAttribute('aria-pressed','false');
+        const finish=w.end===dayPlanEnd(w.date)?'Midnight':formatTime(new Date(w.end));
+        b.innerHTML=`<span class="window-rank">${i+1}</span><span class="window-time"><strong>${formatDate(new Date(w.start))}</strong><span>${formatTime(new Date(w.start))} – ${finish}</span></span><span class="window-meta"><span>Moon altitude</span><strong>${w.altitude.toFixed(1)}°</strong></span><span class="window-meta"><span>Sky light</span><strong>${skyLight(w.sun)}</strong></span><span class="window-meta"><span>Avg. clouds</span><strong>${w.hasWeather?w.clouds+'%':'—'}</strong></span><span class="window-score"><strong>${Math.round(w.score)}<small>/100</small></strong><span class="score-track"><i style="width:${w.score.toFixed(1)}%"></i></span></span>`;
+        b.addEventListener('click',()=>{activeWindow=w;windowKeepAnchor=true;selectInstant(new Date(w.instant));windowKeepAnchor=false;});list.append(b);
+      });
+    }
+    windowCache=key;
+  }
+  for(const b of list.querySelectorAll('button'))b.setAttribute('aria-pressed',String(activeWindow?.start===Number(b.dataset.start)&&activeWindow.date===date));
+  drawChart();
+}
+function dayPlanEnd(date){return +wallTimeOptions(stepDate(date,1),'00:00')[0];}
 
 weatherRetry.addEventListener('click', () => refreshWeather(true));
 function refreshIfVisible() {
