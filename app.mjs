@@ -81,7 +81,7 @@ function changeDay(offset) {
   const date = dateField.value || localParts(new Date()).date;
   const target = stepDate(date, offset);
   setDateBounds();
-  if (target < dateField.min || target > dateField.max) return;
+  if (target < dateField.min) return;
   dateField.value = target;
   laterTime.checked = false;
   update();
@@ -235,7 +235,6 @@ function setDateBounds() {
   const today = localParts(new Date()).date;
   const changed = dateField.min !== today;
   dateField.min = today;
-  dateField.max = stepDate(today, FORECAST_DAYS - 1);
   return changed;
 }
 
@@ -243,7 +242,7 @@ function update() {
   setDateBounds();
   const date = dateField.value;
   const time = timeField.value;
-  const validDate = date && date >= dateField.min && date <= dateField.max;
+  const validDate = date && date >= dateField.min;
   if (date !== planDate || (!validDate && plan)) {
     planDate = date;
     plan = validDate ? dayPlan(date) : null;
@@ -257,14 +256,13 @@ function update() {
   note.hidden = !!selectedTime;
   timeField.setAttribute('aria-invalid', String(!selectedTime && !!time && validDate));
   if (!selectedTime) {
-    note.textContent = !validDate ? 'Choose today or one of the next six days at this location.' : !time ?
+    note.textContent = !validDate ? 'Choose today or a future date at this location.' : !time ?
       'Enter a local time.' : !plan ? 'This date was skipped in the selected time zone.' : 'The clocks skip this time in the selected zone. Choose another time.';
   }
 
   $('zone-label').textContent = selectedTime ? localParts(selectedTime).zone : location.zone;
   $('chart-date').textContent = plan ? formatDate(new Date(plan.start)) : 'Choose a date';
   $('date-prev').disabled = date <= dateField.min && !!date;
-  $('date-next').disabled = date >= dateField.max && !!date;
   slider.disabled = !plan;
   slider.max = plan ? (plan.end - plan.start) / MINUTE - 1 : 1439;
   slider.value = selectedTime && plan ? (+selectedTime - plan.start) / MINUTE : 0;
@@ -481,7 +479,7 @@ function applyLocation(next) {
   }
   showLocation();
   setDateBounds();
-  if (!dateField.value || dateField.value < dateField.min || dateField.value > dateField.max) dateField.value = dateField.min;
+  if (!dateField.value || dateField.value < dateField.min) dateField.value = dateField.min;
   planDate = '';
   laterTime.checked = false;
   refreshWeather();
@@ -618,6 +616,12 @@ function reportWeather(instant) {
   if (+instant < Math.floor(Date.now() / MINUTE) * MINUTE) {
     return { label: 'This time has passed', short: 'Passed', advice: 'Choose a later time to see the forecast.' };
   }
+  const forecastEnd = stepDate(localParts(new Date()).date, FORECAST_DAYS - 1);
+  if (localParts(instant).date > forecastEnd) {
+    return { label: 'Unable to predict that far ahead', short: 'Out of range',
+      advice: 'Weather forecasts are available for today and the next six days. Moon visibility and phase are still calculated for your selected date.',
+      outsideForecast: true };
+  }
   if (forecastState.status === 'loading') {
     return { label: 'Loading forecast…', short: 'Loading…', advice: '' };
   }
@@ -640,7 +644,7 @@ function renderWeather() {
   $('weather-advice').textContent = status.advice;
   $('cloud-cover').textContent = Number.isFinite(status.clouds) ? status.clouds + '%' : '—';
   $('precip-chance').textContent = Number.isFinite(status.chance) ? status.chance + '%' : '—';
-  weatherRetry.hidden = forecastState.status !== 'error';
+  weatherRetry.hidden = status.outsideForecast || forecastState.status !== 'error';
 
   const time = timeField.value;
   dayButtons.forEach(({ button, day, weather }, index) => {
