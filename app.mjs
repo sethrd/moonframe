@@ -1,6 +1,7 @@
 import {
   DEFAULT_LOCATION, useLocation, MINUTE, LENSES, SHOTS, localParts, formatDate, formatTime, stepDate,
   wallTimeOptions, skyAt, dayPlan, phaseName, compass, skyLight, viewingStatus, framing, exposure,
+  LUNAR_PHASES, nextLunarPhase, lunarCalendarDay,
 } from './planner.mjs';
 import { forecastUrl, parseForecast, forecastAt } from './weather.mjs';
 import { matchLenses } from './lens-search.mjs';
@@ -76,6 +77,123 @@ function selectInstant(instant) {
   laterTime.checked = wallTimeOptions(parts.date, parts.time).findIndex(option => +option === +rounded) > 0;
   update();
 }
+
+const phaseSelect = $('phase-select');
+const phaseJumpNote = $('phase-jump-note');
+let lastPhaseJump = null;
+for (const phase of LUNAR_PHASES) {
+  const option = document.createElement('option');
+  option.value = String(phase.angle);
+  option.textContent = phase.name;
+  phaseSelect.append(option);
+}
+phaseSelect.addEventListener('change', () => {
+  if (!phaseSelect.value) return;
+  const angle = Number(phaseSelect.value);
+  const phase = LUNAR_PHASES.find(entry => entry.angle === angle);
+  phaseSelect.value = '';
+  // Always find the next occurrence from the current time, not the planned shoot.
+  const instant = nextLunarPhase(angle, new Date());
+  if (!phase || !instant) {
+    phaseJumpNote.textContent = 'No upcoming occurrence found.';
+    return;
+  }
+  lastPhaseJump = { minute: Math.floor(+instant / MINUTE) * MINUTE, name: phase.name };
+  selectInstant(instant);
+});
+
+const calendar = $('lunar-calendar');
+const calendarDays = $('calendar-days');
+const calendarMonthLabel = $('calendar-month');
+const monthFormatter = new Intl.DateTimeFormat('en-US', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+let calendarMonth = localNow.date.slice(0, 7);
+let calendarSelection = '';
+let calendarCache = null;
+function shiftMonth(month, offset) {
+  const date = new Date(`${month}-01T12:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + offset);
+  return date.toISOString().slice(0, 7);
+}
+function renderCalendar() {
+  if (!calendar.open) return;
+  const today = dateField.min || localParts(new Date()).date;
+  const key = `${calendarMonth}|${location.lat}|${location.lon}|${location.zone}|${today}`;
+  if (calendarCache !== key) {
+    const start = `${calendarMonth}-01`;
+    const first = new Date(`${start}T12:00:00Z`);
+    const end = `${shiftMonth(calendarMonth, 1)}-01`;
+    calendarMonthLabel.textContent = monthFormatter.format(first);
+    $('calendar-prev').disabled = calendarMonth <= today.slice(0, 7);
+    calendarDays.replaceChildren();
+    for (let pad = 0; pad < first.getUTCDay(); pad++) {
+      const blank = document.createElement('span');
+      blank.setAttribute('aria-hidden', 'true');
+      calendarDays.append(blank);
+    }
+    for (let date = start; date < end; date = stepDate(date, 1)) {
+      const info = lunarCalendarDay(date);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'calendar-day';
+      button.dataset.date = date;
+      button.disabled = date < today || !info;
+      const number = document.createElement('span');
+      number.className = 'calendar-number';
+      number.textContent = String(Number(date.slice(-2)));
+      button.append(number);
+      if (info) {
+        const moon = document.createElement('span');
+        moon.className = 'calendar-moon';
+        moon.setAttribute('aria-hidden', 'true');
+        moon.textContent = LUNAR_PHASES.find(phase => phase.name === info.phase)?.symbol ?? '';
+        const illumination = document.createElement('span');
+        illumination.className = 'calendar-illumination';
+        illumination.textContent = `${Math.round(info.fraction * 100)}%`;
+        const name = document.createElement('span');
+        name.className = 'calendar-phase-name';
+        name.textContent = info.phase;
+        const events = document.createElement('span');
+        events.className = 'calendar-events';
+        const rise = info.rise ? formatTime(info.rise) : 'None';
+        const set = info.set ? formatTime(info.set) : 'None';
+        events.textContent = `↑ ${rise} · ↓ ${set}`;
+        button.append(moon, illumination, name, events);
+        button.setAttribute('aria-label', `${date}: ${info.phase}, ${illumination.textContent} illuminated, moonrise ${rise}, moonset ${set}`);
+        button.title = button.getAttribute('aria-label');
+      } else button.setAttribute('aria-label', `${date}: date unavailable in this time zone`);
+      button.addEventListener('click', () => {
+        dateField.value = date;
+        laterTime.checked = false;
+        update();
+        // A local clock change can make the existing time unavailable.
+        if (!selectedTime && plan) selectInstant(new Date(plan.start));
+      });
+      calendarDays.append(button);
+    }
+    calendarCache = key;
+  }
+  for (const button of calendarDays.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.date === dateField.value));
+  }
+}
+function syncCalendar() {
+  if (dateField.value && dateField.value !== calendarSelection) {
+    calendarSelection = dateField.value;
+    calendarMonth = calendarSelection.slice(0, 7);
+  }
+  renderCalendar();
+}
+calendar.addEventListener('toggle', renderCalendar);
+$('calendar-prev').addEventListener('click', () => {
+  const previous = shiftMonth(calendarMonth, -1);
+  if (previous < dateField.min.slice(0, 7)) return;
+  calendarMonth = previous;
+  renderCalendar();
+});
+$('calendar-next').addEventListener('click', () => {
+  calendarMonth = shiftMonth(calendarMonth, 1);
+  renderCalendar();
+});
 
 function changeDay(offset) {
   const date = dateField.value || localParts(new Date()).date;
@@ -280,6 +398,7 @@ function update() {
     event.button.title = event.key === 'peak' ? 'Peak altitude on the selected date' : 'Calculated for an open horizon';
   }
   renderConditions();
+  syncCalendar();
   drawChart();
   renderGear();
   renderWeather();
@@ -299,6 +418,10 @@ function renderConditions() {
   $('altitude').textContent = conditions ? `${conditions.altitude.toFixed(1)}°` : '—';
   $('direction').textContent = conditions ? `${displayAzimuth}° ${compass(conditions.azimuth)}` : '—';
   $('sky-light').textContent = conditions ? skyLight(conditions.sunAltitude) : '—';
+  if (lastPhaseJump && +selectedTime !== lastPhaseJump.minute) lastPhaseJump = null;
+  phaseJumpNote.textContent = lastPhaseJump ?
+    `${lastPhaseJump.name}: ${formatDate(selectedTime)}, ${formatTime(selectedTime)} ${localParts(selectedTime).zone}.` :
+    'Next occurrence from now.';
   moonCanvas.setAttribute('aria-label', conditions ? `Illustration of the ${phaseName(conditions.phaseAngle)}` : 'Moon phase unavailable');
   drawMoon(conditions);
 }
@@ -481,6 +604,9 @@ function applyLocation(next) {
   setDateBounds();
   if (!dateField.value || dateField.value < dateField.min) dateField.value = dateField.min;
   planDate = '';
+  calendarCache = null;
+  calendarSelection = '';
+  lastPhaseJump = null;
   laterTime.checked = false;
   refreshWeather();
   update();

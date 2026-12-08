@@ -107,3 +107,34 @@ input[type=range]{display:block;appearance:none;width:100%;height:24px;backgroun
 .selected-frame figcaption{text-align:center;margin-top:3px}
 @media (max-width:895px) and (min-width:691px){.selected-frame{justify-self:start}}
 @media (max-width:415px){.selected-frame{justify-self:center}.lens-search input{font-size:.83rem}}
+
+/* Lunar phase navigation and monthly calendar */
+.phase-jump{border-top:1px solid var(--line-dim);padding-top:8px;margin-top:5px;min-width:0}
+.phase-jump label{display:block;font-size:.73rem;font-weight:700;color:var(--muted);margin-bottom:5px}
+.phase-jump select{height:34px;font-size:.72rem;padding-left:7px;padding-right:21px;background-position:right 5px center;background-size:12px}
+.phase-jump .field-note{font-size:.68rem;line-height:1.4;margin-top:5px;overflow-wrap:anywhere}
+.lunar-calendar{margin-top:18px}
+.calendar-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;list-style:none}
+.calendar-summary::-webkit-details-marker{display:none}
+.calendar-summary::after{content:'›';font-size:1.5rem;line-height:1;color:var(--accent);margin-left:3px}
+.lunar-calendar[open] .calendar-summary::after{transform:rotate(90deg)}
+.calendar-summary:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:4px}
+.calendar-title{font-size:1.18rem;font-weight:780;letter-spacing:-.024em}
+.calendar-summary-hint{margin-left:auto;color:var(--muted);font-size:.79rem;text-align:right}
+.calendar-navigation{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:15px 0 0}
+.calendar-navigation .dialog-button{min-width:36px;font-size:1.2rem;line-height:1}
+.calendar-navigation button:disabled{opacity:.4}
+.calendar-weekdays,.calendar-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.calendar-weekdays{margin:12px 0 5px;text-align:center;font-size:.73rem;color:var(--quiet)}
+.calendar-day{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:3px 5px;text-align:left;min-width:0;min-height:85px;padding:8px;border:1px solid var(--line-dim);background:var(--inset);border-radius:8px;color:var(--text)}
+.calendar-day:not(:disabled):hover{background:var(--muted-dark);border-color:var(--line)}
+.calendar-day[aria-pressed=true]{border-color:var(--accent);background:var(--accent-dark)}
+.calendar-day:disabled{opacity:.43}
+.calendar-number{font: .82rem var(--mono)}
+.calendar-moon{font-size:1.15rem;justify-self:end;line-height:1}
+.calendar-illumination{font:.75rem var(--mono);grid-column:1/-1;color:var(--accent)}
+.calendar-phase-name,.calendar-events{grid-column:1/-1;font-size:.69rem;color:var(--muted);overflow-wrap:anywhere}
+.calendar-events{font-size:.66rem}
+@media(max-width:895px){.calendar-events{display:none}.calendar-day{min-height:73px}}
+@media(max-width:690px){.lunar-calendar{margin-top:12px}.calendar-summary-hint{font-size:.69rem}.calendar-title{font-size:1.05rem}.calendar-day{padding:5px;gap:3px;min-height:58px}.calendar-phase-name{display:none}.calendar-moon{font-size:1rem}.calendar-illumination{font-size:.69rem}}
+@media(max-width:480px){.phase-jump{grid-column:1/-1}.phase-jump select{font-size:.84rem;height:38px}.calendar-days,.calendar-weekdays{gap:3px}.calendar-day{grid-template-columns:1fr;text-align:center;min-height:64px}.calendar-number,.calendar-moon{justify-self:center}.calendar-summary-hint{display:none}}

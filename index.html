@@ -132,6 +132,13 @@
               <div><dt>Direction</dt><dd id="direction">—</dd></div>
               <div><dt>Sky light</dt><dd id="sky-light">—</dd></div>
             </dl>
+            <div class="phase-jump">
+              <label for="phase-select">Jump to next phase</label>
+              <select id="phase-select" aria-describedby="phase-jump-note">
+                <option value="">Select phase…</option>
+              </select>
+              <p id="phase-jump-note" class="field-note" role="status">Next occurrence from now.</p>
+            </div>
           </aside>
         </div>
         <div class="events" aria-label="Jump to a Moon event">
@@ -142,6 +149,18 @@
         <p id="visibility-note" class="sky-note"></p>
       </section>
     </div>
+
+    <details class="panel lunar-calendar" id="lunar-calendar">
+      <summary class="calendar-summary"><span class="panel-title"><svg class="section-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7.5 3.5v4m9-4v4m-13 3h17m-11 5h2m4 0h2"/></svg><span class="calendar-title">Lunar calendar</span></span><span class="calendar-summary-hint">Browse moon phases by month</span></summary>
+      <div class="calendar-navigation">
+        <button type="button" id="calendar-prev" class="dialog-button" aria-label="Previous month">‹</button>
+        <h2 id="calendar-month" aria-live="polite"></h2>
+        <button type="button" id="calendar-next" class="dialog-button" aria-label="Next month">›</button>
+      </div>
+      <p class="field-note">Phase and illumination at local noon. Rise and set times are local; select a future day to update your shoot.</p>
+      <div class="calendar-weekdays" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+      <div id="calendar-days" class="calendar-days" role="group" aria-label="Choose a lunar calendar date"></div>
+    </details>
 
     <section class="panel weather-panel" aria-labelledby="weather-title">
       <header class="panel-title section-header">

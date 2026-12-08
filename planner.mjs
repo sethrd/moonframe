@@ -1,5 +1,5 @@
 import {
-  Body, Equator, Horizon, Illumination, MoonPhase, Observer, SearchHourAngle, SearchRiseSet,
+  Body, Equator, Horizon, Illumination, MoonPhase, Observer, SearchHourAngle, SearchMoonPhase, SearchRiseSet,
 } from './vendor/astronomy.mjs';
 
 export const DEFAULT_LOCATION = { name: 'Sugar Land, TX', lat: 29.6197, lon: -95.6349, zone: 'America/Chicago' };
@@ -100,7 +100,7 @@ function refinePeak(transit) {
   return new Date((low + high) / 2);
 }
 
-export function dayPlan(date) {
+function localDayBounds(date) {
   const midnight = day => {
     const [exact] = wallTimeOptions(day, '00:00');
     if (exact) return exact;
@@ -120,6 +120,18 @@ export function dayPlan(date) {
   const endDate = midnight(stepDate(date, 1));
   const start = +startDate;
   const end = +endDate;
+  return { startDate, endDate, start, end };
+}
+
+function moonRiseSet(bounds, direction) {
+  const event = SearchRiseSet(Body.Moon, observer, direction, bounds.startDate, (bounds.end - bounds.start) / DAY)?.date;
+  return event && +event >= bounds.start && +event < bounds.end ? event : null;
+}
+
+export function dayPlan(date) {
+  const bounds = localDayBounds(date);
+  if (!bounds) return null;
+  const { endDate, start, end } = bounds;
   const samples = [];
   for (let time = start; time < end; time += 8 * MINUTE) {
     const at = new Date(time);
@@ -128,10 +140,6 @@ export function dayPlan(date) {
   samples.push({ time: end, moon: altitudeAt(end), sun: horizontal(Body.Sun, endDate).altitude });
 
   const within = date => date && +date >= start && +date < end ? date : null;
-  const riseSet = direction => {
-    const event = SearchRiseSet(Body.Moon, observer, direction, startDate, (end - start) / DAY);
-    return within(event?.date);
-  };
 
   // Upper transit is close to the maximum. Optimize locally for the Moon's changing declination.
   let searchFrom = start - 25 * MINUTE;
@@ -143,7 +151,38 @@ export function dayPlan(date) {
     if (candidate && (!peak || altitudeAt(candidate) > altitudeAt(peak))) peak = candidate;
     searchFrom = +transit + DAY / 2;
   }
-  return { start, end, samples, rise: riseSet(1), set: riseSet(-1), peak };
+  return { start, end, samples, rise: moonRiseSet(bounds, 1), set: moonRiseSet(bounds, -1), peak };
+}
+
+// Intermediate phases are represented by the midpoint of their lunar cycle segment.
+export const LUNAR_PHASES = Object.freeze([
+  { angle: 0, name: 'New Moon', symbol: '🌑' },
+  { angle: 45, name: 'Waxing Crescent', symbol: '🌒' },
+  { angle: 90, name: 'First Quarter', symbol: '🌓' },
+  { angle: 135, name: 'Waxing Gibbous', symbol: '🌔' },
+  { angle: 180, name: 'Full Moon', symbol: '🌕' },
+  { angle: 225, name: 'Waning Gibbous', symbol: '🌖' },
+  { angle: 270, name: 'Last Quarter', symbol: '🌗' },
+  { angle: 315, name: 'Waning Crescent', symbol: '🌘' },
+]);
+
+export function nextLunarPhase(angle, after) {
+  if (!LUNAR_PHASES.some(phase => phase.angle === angle) || !Number.isFinite(+after)) return null;
+  // Every target longitude recurs in roughly 29.5 days; 35 covers a full cycle.
+  return SearchMoonPhase(angle, after, 35)?.date ?? null;
+}
+
+export function lunarCalendarDay(date) {
+  const bounds = localDayBounds(date);
+  if (!bounds) return null;
+  const noon = wallTimeOptions(date, '12:00')[0] ?? new Date((bounds.start + bounds.end) / 2);
+  const angle = MoonPhase(noon);
+  return {
+    phase: phaseName(angle),
+    fraction: Illumination(Body.Moon, noon).phase_fraction,
+    rise: moonRiseSet(bounds, 1),
+    set: moonRiseSet(bounds, -1),
+  };
 }
 
 export function phaseName(angle) {
