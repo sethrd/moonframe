@@ -4,7 +4,7 @@ import {
   LUNAR_PHASES, nextLunarPhase, lunarCalendarDay,
 } from './planner.mjs';
 import { forecastUrl, parseForecast, forecastAt } from './weather.mjs';
-import { findWindows } from './shooting.mjs';
+import { findWindows, astronomyScore, scoreSlot } from './shooting.mjs';
 import { matchLenses } from './lens-search.mjs';
 import { CAMERAS, DEFAULT_CAMERA, matchCameras, validCamera, orientedSensor, cropFactor } from './cameras.mjs';
 
@@ -130,7 +130,7 @@ function shiftMonth(month, offset) {
 function renderCalendar() {
   if (!calendar.open) return;
   const today = dateField.min || localParts(new Date()).date;
-  const key = `${calendarMonth}|${location.lat}|${location.lon}|${location.zone}|${today}`;
+  const key = `${calendarMonth}|${location.lat}|${location.lon}|${location.zone}|${today}|${shotField.value}|${clearanceField.value}|${Math.floor(Date.now()/(15*MINUTE))}`;
   if (calendarCache !== key) {
     const start = `${calendarMonth}-01`;
     const first = new Date(`${start}T12:00:00Z`);
@@ -174,7 +174,16 @@ function renderCalendar() {
         button.setAttribute('aria-label', `${date}: ${info.phase}, ${illumination.textContent} illuminated, moonrise ${rise}, moonset ${set}`);
         button.title = button.getAttribute('aria-label');
       } else button.setAttribute('aria-label', `${date}: date unavailable in this time zone`);
+      const best = button.disabled ? null : bestGoalDay(date);
+      const fit = document.createElement('span');
+      fit.className = 'day-fit';
+      fit.textContent = button.disabled ? 'Past' : best && best.score >= 48 ? Math.round(best.score)+'/100' : 'No fit';
+      if (best && best.score >= 75) button.dataset.fit = 'strong';
+      button.append(fit);
+      button.setAttribute('aria-label', button.getAttribute('aria-label') + ', goal fit ' + fit.textContent + (best && best.score >= 48 ? ', best time ' + formatTime(new Date(best.instant)) : ''));
+      button.title = button.getAttribute('aria-label');
       button.addEventListener('click', () => {
+        if (best && best.score >= 48 && best.instant >= Date.now()) { selectInstant(new Date(best.instant)); return; }
         dateField.value = date;
         laterTime.checked = false;
         update();
@@ -240,11 +249,14 @@ laterTime.addEventListener('change', update);
 clearanceField.addEventListener('change', update);
 shotField.addEventListener('change', () => {
   const shot = SHOTS[shotField.value];
+  $('goal-note').textContent = shot.note;
   if (!lensSelectedManually) {
     activeLens = LENSES[shot.lens];
     selectedFocalLength = shot.focal;
   }
   renderGear();
+  renderGoal();
+  renderCalendar();
   renderWindows();
 });
 for (const radio of document.querySelectorAll('[name="support"]')) {
@@ -588,6 +600,8 @@ function drawChart() {
   const active=activeWindow && activeWindow.date===planDate ? activeWindow : null;
   $('window-chart-label').hidden=!active;
   $('window-chart-label').textContent=active?'Selected shooting window':'';
+  const strongBands=goalBands();
+  $('goal-chart-text').textContent=strongBands.length ? strongBands.length+' favorable period'+(strongBands.length===1?'':'s') : 'No strong periods today';
   const highlight=active ? `<rect data-window-highlight="true" x="${x(active.start)}" y="${top}" width="${x(active.end)-x(active.start)}" height="${innerHeight}" fill="#6db9a3" fill-opacity=".19" stroke="#8ed4be" stroke-width="1.5" stroke-dasharray="4 2"/>` : '';
   chart.innerHTML = `
     <svg viewBox="0 0 ${width} ${height}" focusable="false">
@@ -598,7 +612,7 @@ function drawChart() {
         </linearGradient>
       </defs>
       ${showTwilight ? band(twilight, '#353a5e')+band(nautical, '#35496e')+band(civil, '#41698c')+band(daylight, '#715e43') : band(twilight, '#1e3044')+band(daylight, '#263950')}
-      ${grid}${ticks}${showTwilight ? solarLines+labels+ribbon(-4,6,'#bc8d45')+ribbon(-6,-4,'#6ba6e6') : labels}
+      ${band(strongBands,'#6db9a350')}${grid}${ticks}${showTwilight ? solarLines+labels+ribbon(-4,6,'#bc8d45')+ribbon(-6,-4,'#6ba6e6') : labels}
       ${highlight}
       <path d="${area}" fill="url(#moon-fill)" clip-path="url(#sky-clip)"/>
       <line class="chart-horizon" x1="${left}" x2="${right}" y1="${clearanceY}" y2="${clearanceY}"/>
@@ -660,9 +674,15 @@ function renderExposure() {
   $('exposure-tip').textContent = handheld ?
     'Brace the camera and take a short burst. Check the histogram and use a faster shutter if lunar highlights clip.' :
     'Use magnified live view or focus assist to focus on the lunar edge, then use a short self-timer. Use a faster shutter if lunar highlights clip.';
-  $('foreground-tip').textContent = shot === 'detail' ?
-    'Capture full-resolution RAW to leave room for cropping.' :
-    'Meter the foreground separately. At dusk, bracket for the landscape if a single frame loses lunar highlights or foreground detail.';
+  $('foreground-tip').textContent = SHOTS[shot].tip;
+  const profile=goalProfiles[shot];
+  $('capture-title').textContent=profile.title;
+  $('capture-plan').textContent=profile.plan;
+  const [lo,hi]=profile.gear, eq=Math.round(focal*cropFactor(activeCamera));
+  $('capture-gear').textContent=`Typical framing: ${lo}–${hi} mm full-frame equivalent · Your setup: ~${eq} mm equivalent${eq<lo?' (wider than typical)':eq>hi?' (tighter than typical)':' (within typical range)'}.`;
+  if(visibleSurface && shot==='earthshine')$('exposure-subtitle').textContent='Bright crescent exposure only — bracket earthshine separately.';
+  if(visibleSurface && ['wide','skyline'].includes(shot))$('exposure-subtitle').textContent='Lunar highlight reference — meter the foreground separately.';
+  if(visibleSurface && shot==='silhouette')$('exposure-subtitle').textContent='Expose for the lunar surface; let the foreground fall dark.';
 }
 
 
@@ -877,6 +897,7 @@ function renderWeather() {
     day.textContent = dateLabel.format(new Date(date + 'T12:00:00Z'));
     weather.textContent = report.short;
   });
+  renderGoal();
   renderWindows();
 }
 
@@ -900,7 +921,8 @@ function renderWindows(){
     if(activeWindow){activeWindow=windowRows.find(x=>x.start===activeWindow.start&&x.end===activeWindow.end)??null;}
     const last=stepDate(windowAnchor,6);
     $('windows-range').textContent=`${dateLabel.format(new Date(windowAnchor+'T12:00Z'))} – ${dateLabel.format(new Date(last+'T12:00Z'))}`;
-    $('windows-note').textContent=rows.length?'Select a window to jump to its best sampled time and highlight it on the altitude chart.': 'No suitable windows found over these seven days. Try another date, shot type or horizon clearance.';
+    const goal=SHOTS[shotField.value].label;
+    $('windows-note').textContent=rows.length?`Ranked for ${goal}. Select a window to jump to its best sampled time.`: `No suitable ${goal.toLowerCase()} windows found over these seven days. Try another date, goal or horizon clearance.`;
     list.replaceChildren();
     for(const [label,group] of [['Weather-aware',weather],['Astronomy only · weather not included',astro]]){
       if(!group.length)continue;
@@ -918,6 +940,56 @@ function renderWindows(){
   drawChart();
 }
 function dayPlanEnd(date){return +wallTimeOptions(stepDate(date,1),'00:00')[0];}
+
+
+const goalProfiles={
+ detail:{phase:'25–85% lit',phaseOK:f=>f>=.25&&f<=.85,alt:'45° or higher',altOK:a=>a>=45,light:'Dark sky (Sun ≤ −18°)',lightOK:s=>s<=-18,title:'Preserve surface detail',plan:'Use manual exposure, RAW, magnified focus on the terminator, and a short burst. For stacking, keep exposure and focus locked; select sharp frames before processing.',gear:[200,800]},
+ skyline:{phase:'65%+ lit',phaseOK:f=>f>=.65,alt:'5–15°',altOK:a=>a>=5&&a<=15,light:'Twilight (Sun −12° to 0°)',lightOK:s=>s>=-12&&s<=0,title:'Balance Moon and skyline',plan:'Expose for the lunar highlights first. Meter the skyline separately; bracket the foreground if necessary, and choose a composition before moonrise or moonset.',gear:[35,200]},
+ wide:{phase:'50%+ lit',phaseOK:f=>f>=.5,alt:'5–30°',altOK:a=>a>=5&&a<=30,light:'Twilight (Sun −12° to 0°)',lightOK:s=>s>=-12&&s<=0,title:'Expose for the landscape',plan:'Use a tripod and meter the foreground, then bracket around that exposure. The displayed settings are a separate reference for preserving the bright lunar disk, not a landscape exposure.',gear:[10,70]},
+ earthshine:{phase:'2.5–28% lit',phaseOK:f=>f>=.025&&f<=.28,alt:'10–30°',altOK:a=>a>=10&&a<=30,light:'Twilight / dark (Sun ≤ −6°)',lightOK:s=>s<=-6,title:'Capture the crescent and earthshine separately',plan:'On a tripod, start with the displayed exposure for the bright crescent. Then open the aperture if possible and bracket substantially longer exposures for the faint unlit disk. Check for motion blur and clipped highlights; blend only if desired.',gear:[100,400]},
+ silhouette:{phase:'65%+ lit',phaseOK:f=>f>=.65,alt:'2–15°',altOK:a=>a>=2&&a<=15,light:'Twilight (Sun −12° to 0°)',lightOK:s=>s>=-12&&s<=0,title:'Protect the Moon and silhouette the subject',plan:'Meter the bright lunar disk, use manual exposure and focus on the intended subject or Moon. A longer focal length makes alignment more sensitive. Check subject bearing and distance independently.',gear:[200,800]},
+ daytime:{phase:'20%+ lit',phaseOK:f=>f>=.2,alt:'45° or higher',altOK:a=>a>=45,light:'Daylight (Sun ≥ 2°)',lightOK:s=>s>=2,title:'Maximize contrast against the sky',plan:'Use RAW, expose for lunar highlights and check contrast in live view. Keep the lens well away from the Sun; avoid sweeping a telephoto lens toward it while composing.',gear:[100,600]}
+};
+const goalCache=new Map();
+function sampledDay(date){
+  const key=JSON.stringify([date,location.lat,location.lon,location.zone]);
+  if(goalCache.has(key))return goalCache.get(key);
+  const start=+wallTimeOptions(date,'00:00')[0],end=+wallTimeOptions(stepDate(date,1),'00:00')[0];
+  const rows=[];
+  if(Number.isFinite(start)&&Number.isFinite(end))for(let t=start;t+15*MINUTE<=end;t+=15*MINUTE)rows.push({start:t,end:t+15*MINUTE,instant:Math.floor((t+7.5*MINUTE)/MINUTE)*MINUTE,sky:skyAt(new Date(t+7*MINUTE))});
+  if(goalCache.size>100)goalCache.clear();goalCache.set(key,rows);return rows;
+}
+function goalDay(date){const g=shotField.value,c=Number(clearanceField.value);return sampledDay(date).map(r=>({...r,score:astronomyScore(r.sky,g,c)}));}
+function bestGoalDay(date){return goalDay(date).filter(r=>r.score!==null&&r.instant>=Date.now()).reduce((best,r)=>!best||r.score>best.score?r:best,null);}
+function fitLabel(score){return score>=75?'Strong fit':score>=48?'Fair fit':'Poor fit';}
+let bestGoalInstant=null;
+function renderGoal(){
+  const g=shotField.value,p=goalProfiles[g],c=Number(clearanceField.value),w=reportWeather(selectedTime);
+  const astro=conditions?astronomyScore(conditions,g,c):null,score=conditions?scoreSlot(conditions,g,c,w)?.score??null:null,known=Number.isFinite(w.clouds)&&Number.isFinite(w.chance);
+  $('goal-title').textContent=SHOTS[g].label;$('calendar-goal-name').textContent='· '+SHOTS[g].label;
+  $('goal-basis').textContent=w.tone==='hazard'?'Weather warning':known?'Weather-aware':'Astronomy only';
+  $('goal-score').textContent=score===null?'—':Math.round(score);$('goal-meter').style.width=(score??0)+'%';
+  $('goal-status').textContent=score===null?(conditions?'Not suitable':'Choose a time'):fitLabel(score);
+  const reasons=[];
+  if(!conditions)reasons.push('Choose a valid date and time.');else{
+    if(conditions.altitude<Math.max(c,2))reasons.push('Moon below required clearance.');
+    if(conditions.elongation<11)reasons.push('Moon too close to the Sun.');
+    if(!p.phaseOK(conditions.fraction))reasons.push('Phase outside preferred range.');
+    if(!p.altOK(conditions.altitude))reasons.push('Elevation outside preferred range.');
+    if(!p.lightOK(conditions.sunAltitude))reasons.push('Sky light outside preferred range.');
+    if(w.tone==='hazard')reasons.unshift('Hazardous forecast; avoid shooting.');else if(known&&w.clouds>=50)reasons.push('Cloud cover reduces suitability.');
+    if(astro===null&&!reasons.length)reasons.push('Outside this goal’s scoring limits.');
+  }
+  $('goal-reason').textContent=reasons.slice(0,3).join(' ')||'Conditions align with the preferred goal. Check local obstacles before shooting.';
+  const checks=conditions?[['Moon phase',Math.round(100*conditions.fraction)+'% lit',p.phase,p.phaseOK(conditions.fraction)],['Altitude',conditions.altitude.toFixed(1)+'°',p.alt,p.altOK(conditions.altitude)&&conditions.altitude>=c],['Sky light',skyLight(conditions.sunAltitude),p.light,p.lightOK(conditions.sunAltitude)],['Cloud cover',known?w.clouds+'%':'Unknown','Clear / low clouds',known?w.clouds<25:null]]:[['Moon phase','—',p.phase,null],['Altitude','—',p.alt,null],['Sky light','—',p.light,null],['Cloud cover','—','Clear / low clouds',null]];
+  $('goal-check-list').replaceChildren(...checks.map(([label,actual,target,fit])=>{const row=document.createElement('div');row.className='goal-check';const a=document.createElement('span'),b=document.createElement('strong'),c=document.createElement('span');a.textContent=label;b.textContent=actual;c.textContent=target;if(fit!==null)b.dataset.fit=fit?'good':'poor';row.append(a,b,c);return row;}));
+  const best=plan?bestGoalDay(planDate):null;bestGoalInstant=best&&best.score>=48?best.instant:null;
+  $('goal-best-time').textContent=bestGoalInstant?formatTime(new Date(bestGoalInstant)):'No suitable time';
+  $('goal-best-note').textContent=bestGoalInstant?Math.round(best.score)+'/100 astronomy fit · '+fitLabel(best.score)+' · 15-min sampling':'Try another date, goal or horizon clearance.';
+  $('goal-jump').disabled=!bestGoalInstant;
+}
+$('goal-jump').addEventListener('click',()=>{if(bestGoalInstant)selectInstant(new Date(bestGoalInstant));});
+function goalBands(){if(!plan)return [];const out=[];for(const r of goalDay(planDate)){if(r.score===null||r.score<75)continue;const last=out.at(-1);if(last&&last[1]===r.start)last[1]=r.end;else out.push([r.start,r.end]);}return out;}
 
 weatherRetry.addEventListener('click', () => refreshWeather(true));
 function refreshIfVisible() {

@@ -243,9 +243,12 @@ export const LENSES = {
 };
 
 export const SHOTS = {
-  detail: { lens: 'tele', focal: 300 },
-  skyline: { lens: 'kit', focal: 55 },
-  wide: { lens: 'ultra', focal: 16 },
+  detail: { lens: "tele", focal: 300, label: "Lunar surface detail", note: "Favor high lunar elevation, darker skies and a visible terminator.", tip: "Capture full-resolution RAW to leave room for cropping." },
+  skyline: { lens: "kit", focal: 55, label: "Moon + skyline", note: "Favor a bright Moon low in the sky around twilight.", tip: "Meter the foreground separately; bracket when the sky and skyline differ in brightness." },
+  wide: { lens: "ultra", focal: 16, label: "Wide landscape", note: "Favor twilight and a low-to-moderate Moon elevation for context.", tip: "Meter the landscape separately and bracket to preserve lunar highlights." },
+  earthshine: { lens: "tele", focal: 200, label: "Crescent + earthshine", note: "Favor a thin crescent in twilight or darkness, clear of the horizon.", tip: "Bracket separate exposures for the bright crescent and faint earthshine; the settings above expose the sunlit surface." },
+  silhouette: { lens: "tele", focal: 300, label: "Foreground silhouette", note: "Favor a near-full Moon close to the horizon around twilight.", tip: "Expose for the Moon and let the subject fall into silhouette. Check alignment independently." },
+  daytime: { lens: "tele", focal: 200, label: "Daytime Moon", note: "Favor a high Moon, daylight and separation from the Sun.", tip: "Keep the camera away from the Sun; expose for the lunar surface and check the histogram." },
 };
 
 export function framing(focal, diameter, sensor = DEFAULT_CAMERA) {

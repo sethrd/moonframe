@@ -86,12 +86,16 @@
           </div>
           <div class="control-divider"></div>
           <div class="field">
-            <label for="shot-type">Shot type</label>
-            <select id="shot-type" name="shot">
-              <option value="detail">Lunar detail</option>
+            <label for="shot-type">Photography goal</label>
+            <select id="shot-type" name="shot" aria-describedby="goal-note">
+              <option value="detail">Lunar surface detail</option>
               <option value="skyline">Moon + skyline</option>
               <option value="wide">Wide landscape</option>
+              <option value="earthshine">Crescent + earthshine</option>
+              <option value="silhouette">Foreground silhouette</option>
+              <option value="daytime">Daytime Moon</option>
             </select>
+            <p id="goal-note" class="field-note goal-note" aria-live="polite">Favor high lunar elevation, darker skies and a visible terminator.</p>
           </div>
           <div class="field field-last">
             <label for="clearance">Horizon clearance</label>
@@ -122,6 +126,7 @@
             <div id="chart" class="chart" aria-hidden="true"></div>
             <div id="twilight-legend" class="twilight-legend" aria-label="Sky lighting legend"><span><i style="--swatch:#715e43"></i>Daylight</span><span><i style="--swatch:#41698c"></i>Civil</span><span><i style="--swatch:#35496e"></i>Nautical</span><span><i style="--swatch:#353a5e"></i>Astronomical</span><span><i style="--swatch:#121e2d"></i>Night</span><span><i style="--swatch:#bc8d45"></i>Golden hour</span><span><i style="--swatch:#6ba6e6"></i>Blue hour</span><span><i class="window-swatch"></i>Selected window</span></div>
             <div id="solar-events" class="solar-events" aria-live="polite"></div>
+            <p class="goal-chart-legend"><i></i> Strong goal fit (75+ astronomy score) <span id="goal-chart-text"></span></p>
             <label class="time-slider-label" for="time-slider"><span>Scrub through the day</span><output for="time-slider" id="slider-time" class="mono"></output></label>
             <input id="time-slider" type="range" min="0" max="1439" value="300" step="1" aria-describedby="chart-date">
           </div>
@@ -153,21 +158,27 @@
       </section>
     </div>
 
+    <section class="panel goal-panel" aria-labelledby="goal-title">
+      <header class="panel-title section-header"><div><p class="goal-eyebrow">PHOTOGRAPHY GOAL</p><h2 id="goal-title">Lunar surface detail</h2></div><span class="tag mono" id="goal-basis">Astronomy only</span></header>
+      <div class="goal-layout"><div class="goal-scorebox"><div class="goal-scoreline"><div><span id="goal-score" class="mono">—</span><span class="goal-outof">/100</span></div><strong id="goal-status">—</strong></div><div class="goal-track"><i id="goal-meter"></i></div><p id="goal-reason" class="field-note"></p></div><div class="goal-checks"><div class="goal-check-head"><span>Condition</span><span>Current</span><span>Preferred</span></div><div id="goal-check-list"></div></div><div class="goal-next"><p class="goal-eyebrow">BEST TIME ON THIS DATE</p><strong id="goal-best-time" class="mono">—</strong><p class="field-note" id="goal-best-note"></p><button type="button" id="goal-jump" class="dialog-button">Jump to best time</button></div></div>
+      <p class="field-note goal-foot">Suitability is a planning heuristic, not a probability of success. Chart and calendar highlights are astronomy-only; the current score includes weather when available. Terrain, seeing and foreground alignment are not modeled.</p>
+    </section>
+
     <section class="panel windows-panel" aria-labelledby="windows-title">
       <header class="panel-title section-header"><div class="panel-title"><svg class="section-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="2"/></svg><h2 id="windows-title">Best shooting windows</h2></div><span id="windows-range" class="tag mono"></span></header>
       <p id="windows-note" class="section-subtitle" role="status">Calculating opportunities…</p>
       <div id="windows-list" class="windows-list"></div>
-      <details class="score-details"><summary>How recommendations are scored</summary><p>Heuristic scores out of 100 combine altitude, sky light, phase and your horizon clearance. Lunar detail favors higher altitude and darkness; skyline and landscape favor lower altitude and twilight. Cloud cover and precipitation reduce weather-aware scores; thunderstorms are excluded. Astronomy-only scores omit weather and are ranked separately. Scores are not probabilities or guarantees. Local terrain and atmospheric seeing are not modeled.</p></details>
+      <details class="score-details"><summary>How recommendations are scored</summary><p>Heuristic scores out of 100 combine altitude, sky light, phase and your horizon clearance. Your photography goal sets the preferred lunar altitude, sky light and phase. Crescent + earthshine requires a thin crescent; silhouette favors a near-full Moon low in the sky; daytime requires daylight and solar separation. Earthshine visibility and foreground alignment are not modeled. Cloud cover and precipitation reduce weather-aware scores; thunderstorms are excluded. Astronomy-only scores omit weather and are ranked separately. Scores are not probabilities or guarantees. Local terrain and atmospheric seeing are not modeled.</p></details>
     </section>
 
     <details class="panel lunar-calendar" id="lunar-calendar">
-      <summary class="calendar-summary"><span class="panel-title"><svg class="section-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7.5 3.5v4m9-4v4m-13 3h17m-11 5h2m4 0h2"/></svg><span class="calendar-title">Lunar calendar</span></span><span class="calendar-summary-hint">Browse moon phases by month</span></summary>
+      <summary class="calendar-summary"><span class="panel-title"><svg class="section-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7.5 3.5v4m9-4v4m-13 3h17m-11 5h2m4 0h2"/></svg><span class="calendar-title">Lunar calendar</span><span class="calendar-goal-hint" id="calendar-goal-name"></span></span><span class="calendar-summary-hint">Browse moon phases by month</span></summary>
       <div class="calendar-navigation">
         <button type="button" id="calendar-prev" class="dialog-button" aria-label="Previous month">‹</button>
         <h2 id="calendar-month" aria-live="polite"></h2>
         <button type="button" id="calendar-next" class="dialog-button" aria-label="Next month">›</button>
       </div>
-      <p class="field-note">Phase and illumination at local noon. Rise and set times are local; select a future day to update your shoot.</p>
+      <p class="field-note">Phase and illumination at local noon. Rise and set times are local. Goal-fit badges show the best remaining sampled 15-minute astronomy score; select a day to jump to its best suitable time when available. Weather not included.</p>
       <div class="calendar-weekdays" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
       <div id="calendar-days" class="calendar-days" role="group" aria-label="Choose a lunar calendar date"></div>
     </details>
@@ -277,6 +288,7 @@
         </dl>
         <p id="exposure-tip" class="exposure-tip"></p>
         <p id="foreground-tip" class="field-note"></p>
+        <div class="goal-capture"><p class="goal-eyebrow">GOAL-SPECIFIC CAPTURE PLAN</p><h3 id="capture-title"></h3><p id="capture-plan" class="field-note"></p><p id="capture-gear" class="field-note"></p></div>
       </section>
     </div>
 

@@ -3,11 +3,30 @@ const clamp = x => Math.max(0, Math.min(1, x));
 // A transparent heuristic, not a probability of success. Sample 15-minute slots.
 export function astronomyScore(sky, shot, clearance) {
   const { altitude: a, sunAltitude: s, fraction: f, elongation: e } = sky;
-  if (a < Math.max(clearance, 2) || e < 11) return null;
-  const light = shot === 'detail' ? clamp((8-s)/26) : clamp(1-Math.abs(s+4)/14);
-  const height = shot === 'detail' ? clamp(a/55) : clamp(1-Math.abs(a-(shot==='skyline'?10:18))/35);
-  const phase = shot === 'detail' ? .55+.45*Math.sin(Math.PI*clamp(f*.85+.075)) : clamp(.35+.65*f);
-  return 100*(.48*height+.37*light+.15*phase);
+  if (![a,s,f,e,clearance].every(Number.isFinite) || a < Math.max(clearance, 2) || e < 11) return null;
+  const near = (x,target,span) => clamp(1-Math.abs(x-target)/span);
+  let light, height, phase;
+  switch (shot) {
+    case 'detail':
+      light=clamp((8-s)/26); height=clamp(a/55);
+      phase=.55+.45*Math.sin(Math.PI*clamp(f*.85+.075)); break;
+    case 'skyline':
+      light=near(s,-4,14); height=near(a,10,35); phase=clamp(.35+.65*f); break;
+    case 'wide':
+      light=near(s,-4,14); height=near(a,18,35); phase=clamp(.35+.65*f); break;
+    case 'earthshine':
+      if (f < .025 || f > .28 || s > 0 || a > 45) return null;
+      light=near(s,-10,18); height=near(a,20,25); phase=near(f,.10,.18); break;
+    case 'silhouette':
+      if (f < .65 || a > 25 || s > 8) return null;
+      light=near(s,-4,18); height=near(a,6,20); phase=clamp((f-.5)/.5); break;
+    case 'daytime':
+      if (s < 2 || e < 35 || f < .20) return null;
+      light=clamp(s/20); height=clamp(a/45); phase=clamp(f/.65); break;
+    default: return null;
+  }
+  const weights = shot==='earthshine' ? [.30,.35,.35] : [.48,.37,.15];
+  return 100*(weights[0]*height+weights[1]*light+weights[2]*phase);
 }
 export function scoreSlot(sky, shot, clearance, weather) {
   const astro = astronomyScore(sky,shot,clearance);
